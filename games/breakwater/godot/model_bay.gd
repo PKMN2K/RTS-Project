@@ -15,7 +15,6 @@ var picker:FileDialog
 var view:SubViewport
 var pivot:Node3D
 var actor
-var sample
 var model
 var kind=1
 var team=1
@@ -181,12 +180,9 @@ func act(name):
         "skiff": choose(1)
         "breaker": choose(2)
         "core": choose(0)
+        "kestrel": choose(3)
         "default": show_asset(game.catalog.defaults[kind])
-        "sample":
-            if not sample:
-                load_path(game.catalog.folder.path_join(C.SAMPLE))
-                if valid: sample=model
-            else: show_asset(sample)
+        "sample": show_asset(game.catalog.defaults[3])
         "browse": browse()
         "apply": apply()
         "blue","red":
@@ -272,13 +268,17 @@ func paint(h):
     h.label(shorten(labels[clip_index],26) if labels else "Static mesh",Vector2(441,590),19,FG,true,.5)
     button(h,"spin","Spin" if facing else "Stop spin",650,563,175,not facing)
     h.label("REPLACE MODEL FOR",Vector2(856,193),15,SUB)
-    button(h,"skiff","Skiff",856,209,112,kind==1)
-    button(h,"breaker","Breaker",977,209,118,kind==2)
-    button(h,"core","Core",1104,209,112,kind==0)
+    button(h,"skiff","Skiff",856,209,76,kind==1)
+    button(h,"breaker","Breaker",939,209,95,kind==2)
+    button(h,"kestrel","Kestrel",1041,209,95,kind==3)
+    button(h,"core","Core",1143,209,73,kind==0)
     button(h,"browse","Open M3 file…",856,271,360,false,true)
     h.label("Or drop an M3 here. Keep DDS files beside it.",Vector2(856,339),16,SUB,false)
-    button(h,"sample","Try Kestrel",856,359,175,model.path.get_file()==C.SAMPLE)
-    button(h,"default","Restore default",1041,359,175)
+    if kind==3:
+        button(h,"default","Restore default",856,359,360)
+    else:
+        button(h,"sample","Try Kestrel",856,359,175,model.path.get_file()==C.SAMPLE)
+        button(h,"default","Restore default",1041,359,175)
     h.line(Vector2(856,421),Vector2(1216,421),LINE)
     h.label("Model scale",Vector2(856,464),18,FG)
     button(h,"smaller","−",1040,437,46)
@@ -286,7 +286,8 @@ func paint(h):
     button(h,"larger","+",1170,437,46)
     h.label("Forward axis",Vector2(856,528),18,FG)
     button(h,"turn","Turn 90°    /    %d°"%(turns*90),1040,501,176)
-    h.label("Gameplay and collision stay unchanged.",Vector2(856,590),16,SUB,false)
+    var summary=["Core   /   Air and ground defense","Ground   /   Hits air and ground","Ground   /   Hits ground only","Aircraft   /   Hits air and ground"]
+    h.label(summary[kind],Vector2(856,590),17,CYAN)
     h.line(Vector2(149,620),Vector2(1216,620),LINE)
     h.label(shorten(status,80) if status else "Applies to both teams. Your choice is saved on this device.",Vector2(150,666),17,RED if status else SUB,false)
     if valid: button(h,"apply","Apply to "+C.NAMES[kind],968,638,248,false,true)

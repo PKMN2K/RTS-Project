@@ -29,6 +29,7 @@ edict_t *SC2_SelectedUnit(edict_t const *client) {
     return NULL;
 }
 static bool sc2_order_enemy(edict_t const *unit, edict_t const *target) {
+    if (unit->excluded_targets & target->unit.target_flags) return false;
     if (!target->inuse || !target->unit.initialized || !SC2_UnitAlive(&target->unit) ||
         SC2_UnitHidden(&target->unit) || (target->unit.states & (1u<<SC2_UNIT_INVULNERABLE))) return false;
     uint32_t player=unit->s.player,other=target->s.player;

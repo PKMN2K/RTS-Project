@@ -30,7 +30,11 @@ char const *bw_snapshot(int const a[5]) {
     if (in.op==BW_MAP) {
         emit("{\"rules\":{\"limit\":%d,\"slots\":%d,\"capture\":%d,\"radius\":%d,",BZ_LIMIT,BZ_QUEUE,BZ_CAPTURE,cm(BZ_RADIUS));
         emit("\"first\":%d,\"interval\":%d,\"base\":%d,\"bonus\":%d,",BZ_FIRST_WAVE,BZ_INTERVAL,BZ_BASE_ALLOY,BZ_BONUS_ALLOY);
-        emit("\"cost\":[0,%d,%d],\"time\":[0,%d,%d]},",plans[1].cost,plans[2].cost,plans[1].ticks,plans[2].ticks);
+        emit("\"cost\":[0");
+        for (int i=1;i<BW_KINDS;i++) emit(",%d",plans[i].cost);
+        emit("],\"time\":[0");
+        for (int i=1;i<BW_KINDS;i++) emit(",%d",plans[i].ticks);
+        emit("]},");
         emit("\"shore\":[");
         points(s->shore,BZ_COAST);
         emit("],\"rocks\":[");
@@ -47,7 +51,7 @@ char const *bw_snapshot(int const a[5]) {
         bwUnit_t u=s->units[i];
         if (!u.serial) break;
         emit("%s[%d,%d,%d,%d,%d,%d,",i==1 ? "" : ",",i,u.serial,u.team,u.kind,cm(u.x),cm(u.y));
-        emit("%d,%d,%d,%d,%d]",(int)roundf(u.angle*1000),u.hp,u.max_hp,u.moving,u.victim);
+        emit("%d,%d,%d,%d,%d,%d]",(int)roundf(u.angle*1000),u.hp,u.max_hp,u.moving,u.victim,cm(u.altitude));
     }
     emit("]}");
     return json;

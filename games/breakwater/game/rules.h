@@ -12,11 +12,15 @@
 typedef struct {
     char const *id;
     int cost, ticks, hp;
-    float radius, speed, range, period, damage, armor;
+    float radius, speed, range, period, damage, armor, altitude;
+    uint64_t excluded_targets;
 } blueprint_t;
 #define BZ_BASE_ALLOY 4 // income per second with no relay
 #define BZ_BONUS_ALLOY 6 // additional income while blue holds the relay
 #define BZ_START_ALLOY 160 // initial balance
 _Static_assert(2*BZ_LIMIT+3<=BZ_SLOTS,"Increase the slot pool and command mask before raising the cap");
-extern blueprint_t const plans[3];
+enum { BW_CORE, BW_SKIFF, BW_BREAKER, BW_KESTREL, BW_KINDS };
+#define BZ_AIR (1ull<<5) // OpenRealm target category
+#define BZ_GROUND (1ull<<6) // OpenRealm target category
+extern blueprint_t const plans[BW_KINDS];
 #endif

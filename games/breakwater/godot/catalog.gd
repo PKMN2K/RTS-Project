@@ -1,6 +1,6 @@
 extends RefCounted
 const Model=preload("res://m3.gd")
-const NAMES=["Core","Skiff","Breaker"]
+const NAMES=["Core","Skiff","Breaker","Kestrel"]
 const SAMPLE="Kestrel.m3"
 const PROFILE="user://breakwater-models.json"
 var defaults=[]
@@ -25,7 +25,7 @@ func start():
         if not stored is Dictionary:
             warnings.append("Could not read model choices")
             return true
-        for id in 3:
+        for id in NAMES.size():
             var choice=stored.get(NAMES[id])
             if not choice is Dictionary: continue
             var path=choice.get("path","")
@@ -33,9 +33,11 @@ func start():
             var turns=choice.get("turns",0)
             if not path is String or typeof(factor) not in [TYPE_FLOAT,TYPE_INT] or typeof(turns) not in [TYPE_INT,TYPE_FLOAT]: continue
             var model=defaults[id]
-            if path:
+            if path==SAMPLE:
+                model=defaults[3]
+            elif path:
                 model=Model.new()
-                if not model.read_file(folder.path_join(SAMPLE) if path==SAMPLE else path):
+                if not model.read_file(path):
                     warnings.append(NAMES[id]+" restored · "+model.error)
                     continue
             set_choice(id,model,clampf(factor,.25,3.),int(turns)%4)

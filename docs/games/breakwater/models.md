@@ -4,12 +4,14 @@
 
 ## Try a change in one minute
 
-1. Press **F2** or open **Models** from the top bar. The match pauses. Pick Skiff, Breaker or Core.
-2. Click **Try Kestrel** to load the included 904-triangle ship. Drag the preview to rotate it. Use the arrows to inspect the available clips and the Blue and Red buttons to check the team masks.
+1. Press **F2** or open **Models** from the top bar. The match pauses. Pick **Kestrel** to work on the aircraft. Skiff, Breaker and Core have their own slots.
+2. The included 904-triangle ship appears in the preview. Drag the preview to rotate it. Use the arrows to inspect the available clips and the Blue and Red buttons to check the team masks.
 3. Adjust model scale or turn the forward direction in 90° steps. Click **Apply**. The existing units and production portraits update immediately. New units of that type use the same choice.
 4. To undo the change, select the same type and click **Restore default**, then **Apply**. Escape or Close discards a pending edit.
 
-Kestrel is an appearance option. It inherits the selected type's movement, collision, weapons and other game rules. The current simulation still has two ground vehicle classes and a core.
+The Kestrel slot always flies. Its model can be changed while the match is paused. Press **3** to select aircraft when you return to play and **W** to train one.
+
+**Try Kestrel** in a different slot previews the ship as a cosmetic replacement. A Skiff with this appearance still drives on the ground and captures the relay. Existing saved choices continue to work. To distinguish a previously reskinned Skiff from an aircraft, restore the Skiff default.
 
 ## Import your own model
 

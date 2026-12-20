@@ -136,7 +136,7 @@ func sync(op,target=0,point=Vector2.ZERO):
     m=JSON.parse_string(BreakwaterSim.dispatch(op,mask(),target,x,z))
     if op!=RESET and op!=STEP:
         if m.result!=0:
-            announce(["","Insufficient alloy","Unit cap reached","Queue full","No valid target"][int(m.result)])
+            announce(["","Insufficient alloy","Unit cap reached","Queue full","No valid target","Breakers cannot target aircraft"][int(m.result)])
             audio.play("error")
             return false
         if op!=CANCEL: active=true
@@ -198,7 +198,7 @@ func choose_unit(p):
 
 func order(p,enemy=0):
     if not picked:
-        announce("Select a blue vehicle or press F")
+        announce("Select a blue unit or press F")
         audio.play("error")
         return
     var op=mode if mode else ADVANCE
@@ -207,7 +207,8 @@ func order(p,enemy=0):
         p=Vector2(units[enemy].position.x,units[enemy].position.z)
     p=p.clamp(Vector2(-21,-10),Vector2(21,10))
     if sync(op,enemy,p):
-        pulses.append([p,0.,op])
+        var altitude=units[enemy].position.y if op==TARGET else 0.
+        pulses.append([p,0.,op,altitude])
         mode=0
 
 func action(name):
@@ -234,10 +235,12 @@ func action(name):
             show_help=false
         "skiff": sync(TRAIN,1)
         "breaker": sync(TRAIN,2)
+        "kestrel": sync(TRAIN,3)
         "cancel": sync(CANCEL)
         "all": select_all()
         "light": select_all(true,1)
         "heavy": select_all(true,2)
+        "air": select_all(true,3)
         "hold":
             mode=0
             if picked: sync(HOLD)
@@ -258,7 +261,7 @@ func select_area(p,shift):
         if player(id):
             if shift and id in picked: picked.erase(id)
             elif id not in picked: picked.append(id)
-        elif id==1: announce("Deploy vehicles with Q or E")
+        elif id==1: announce("Train units with Q, W or E")
     else:
         for u in units.values():
             if player(u.uid) and box.has_point(screen(u.position)) and u.uid not in picked: picked.append(u.uid)
@@ -288,7 +291,7 @@ func _unhandled_input(e):
         elif pause:
             if e.keycode==KEY_R: restart()
         else:
-            var keys={KEY_Q:"skiff",KEY_E:"breaker",KEY_F:"all",KEY_1:"light",KEY_2:"heavy",
+            var keys={KEY_Q:"skiff",KEY_E:"breaker",KEY_W:"kestrel",KEY_3:"air",KEY_F:"all",KEY_1:"light",KEY_2:"heavy",
                 KEY_H:"hold",KEY_A:"advance",KEY_M:"move",KEY_BACKSPACE:"cancel",KEY_V:"audio"}
             if keys.has(e.keycode): action(keys[e.keycode])
             if e.keycode==KEY_HOME:
@@ -370,13 +373,16 @@ func _process(dt):
 func smoke():
     audio.mute=true
     await get_tree().process_frame
-    if units.size()!=9 or picked.size()!=4:
+    if units.size()!=11 or picked.size()!=5:
         get_tree().quit(10)
         return
-    action("skiff")
+    if not units[10].airborne or units[10].position.y<3:
+        get_tree().quit(14)
+        return
+    action("kestrel")
     order(Vector2.ZERO)
     for i in 100: sync(STEP)
-    if m.held!=1 or m.pop!=5:
+    if m.held!=1 or m.pop!=6:
         get_tree().quit(11)
         return
     for i in 160:
@@ -390,8 +396,8 @@ func smoke():
         get_tree().quit(12)
         return
     restart()
-    if active or m.tick or units.size()!=9:
+    if active or m.tick or units.size()!=11:
         get_tree().quit(13)
         return
-    print("BREAKWATER PASS: production, capture, combat, victory, restart")
+    print("BREAKWATER PASS: flight, production, capture, combat, victory, restart")
     get_tree().quit(0)

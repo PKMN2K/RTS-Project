@@ -9,6 +9,8 @@ var kind:int
 var hp:int
 var max_hp:int
 var moving=false
+var airborne=false
+var hover_clock=0.
 var aim:float
 var last:Vector3
 var goal:Vector3
@@ -25,7 +27,9 @@ func set_up(row,catalog):
     kind=int(row[3])
     max_hp=int(row[8])
     hp=int(row[7])
-    goal=Vector3(row[4]*.01,0,row[5]*.01)
+    goal=Vector3(row[4],row[11],row[5])*.01
+    airborne=goal.y>0
+    hover_clock=uid*.83
     position=goal
     last=goal
     aim=-row[6]*.001
@@ -37,12 +41,19 @@ func set_up(row,catalog):
         glass.vertex_color_is_srgb=true
         glass.cull_mode=BaseMaterial3D.CULL_DISABLED
         var highlight=Batch.new()
-        var r=1.12 if kind==2 else .97
+        var r=1.37 if airborne else 1.12 if kind==2 else .97
         highlight.ring(UP*.094,r,.11,Color("122f41"),40)
         highlight.ring(UP*.101,r-.02,.067,Color("87faff"),40)
         selection=highlight.build(self,glass,false)
         selection.visible=false
-        dark.cyl(UP*.057,r*.87,.006,Color("504530"),14)
+        if airborne:
+            var outline=PackedVector3Array()
+            for point in [Vector2(1.18,0),Vector2(-.78,1),Vector2(-.52,.38),Vector2(-.93,.3),
+                    Vector2(-.93,-.3),Vector2(-.52,-.38),Vector2(-.78,-1)]:
+                outline.append(Vector3(point.x,.064,point.y))
+            dark.cap(UP*.064,outline,Color.WHITE)
+        else:
+            dark.cyl(UP*.057,r*.87,.006,Color("504530"),14)
     else:
         dark.cyl(UP*.026,2.48,.018,Color("514531"),12)
     var sm=StandardMaterial3D.new()
@@ -50,6 +61,7 @@ func set_up(row,catalog):
     sm.albedo_color=Color("12203080")
     sm.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
     shade=dark.build(self,sm,false)
+    shade.position.y=-goal.y
     if kind==1: shade.scale.z=.81
     add_child(chassis)
     if kind: chassis.rotation.y=aim
@@ -67,7 +79,7 @@ func dress(catalog):
 
 func receive(row):
     last=goal
-    goal=Vector3(row[4]*.01,0,row[5]*.01)
+    goal=Vector3(row[4],row[11],row[5])*.01
     aim=-row[6]*.001
     hp=int(row[7])
     moving=row[9]!=0
@@ -80,7 +92,15 @@ func receive(row):
 func animate(dt,alpha,selected):
     position=last.lerp(goal,clampf(alpha,0,1))
     if kind:
-        chassis.rotation.y=lerp_angle(chassis.rotation.y,aim,minf(1,dt*15))
+        if airborne:
+            hover_clock+=dt*2.9
+            var turn=angle_difference(chassis.rotation.y,aim)
+            var lean=clampf(-turn*.64,-.41,.41) if moving else 0.
+            chassis.rotation.x=lerpf(chassis.rotation.x,lean,1.-exp(-dt*7.))
+            chassis.position.y=sin(hover_clock)*.078
+            chassis.rotation.y=lerp_angle(chassis.rotation.y,aim,1.-exp(-dt*10.))
+        else:
+            chassis.rotation.y=lerp_angle(chassis.rotation.y,aim,minf(1,dt*15))
         selection.visible=selected
         shade.rotation.y=chassis.rotation.y
     fire_time-=dt

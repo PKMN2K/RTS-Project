@@ -55,6 +55,7 @@ struct edict_s {
              bool turreted;    /* weapon has CWeapon.TurretName; body faces movement, turret tracks target */
              float turret_angle; /* world-space turret heading (radians); matches s.angle when not attacking */
            } order;
+    uint64_t excluded_targets; /* Optional primary target filter. Zero accepts all enemy categories. */
 };
 
 extern struct game_import gi;

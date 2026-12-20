@@ -34,7 +34,7 @@ func _ready():
 func portraits_update():
     for child in get_children():
         if child is SubViewport: child.queue_free()
-    for k in [1,2]:
+    for k in [1,2,3]:
         # Render the actual in-game meshes once from a lower camera for the build cards.
         var view=SubViewport.new()
         view.transparent_bg=true
@@ -45,7 +45,7 @@ func portraits_update():
         add_child(view)
         var cam=Camera3D.new()
         cam.projection=Camera3D.PROJECTION_ORTHOGONAL
-        cam.size=2.16 if k==2 else 1.89
+        cam.size=2.44 if k==3 else 2.16 if k==2 else 1.89
         view.add_child(cam)
         cam.position=Vector3(-3.2,3.6,5.2)
         cam.look_at(Vector3(0,.6,0))
@@ -59,7 +59,7 @@ func portraits_update():
         sun.light_energy=.89
         var unit=game.Armor.new()
         view.add_child(unit)
-        unit.set_up([0,0,1,k,0,0,0,1,1],game.catalog)
+        unit.set_up([0,0,1,k,0,0,0,1,1,0,0,0],game.catalog)
         unit.rotation.y=-.08
         portraits[k]=view.get_texture()
 
@@ -188,7 +188,7 @@ func top():
     quiet_button("help",Vector2(1288,48),"Controls    F1")
     quiet_button("pause",Vector2(1328,48),"Pause    Space")
     if Rect2(1034,16,184,64).has_point(pos):
-        hint="Alloy   +%d/s      •      Vehicles deployed"%[rules.base+(rules.bonus if m.held==1 else 0)]
+        hint="Alloy   +%d/s      •      Units deployed"%[rules.base+(rules.bonus if m.held==1 else 0)]
 
 func on_map(p):
     return MAP.get_center()+p*4.32
@@ -208,7 +208,12 @@ func minimap():
         line(Vector2(x,637),Vector2(x,739),Color("e5fbff18"),1)
     for u in game.units.values():
         var p=on_map(Vector2(u.position.x,u.position.z))
-        if u.kind:
+        if u.airborne:
+            var forward=Vector2.from_angle(-u.aim)
+            var side=forward.orthogonal()
+            for size in [6.,4.]:
+                poly([p+forward*size,p+(side-forward*.76)*size,p-forward*size*.37,p-(side+forward*.76)*size],INK if size>4 else TEAM[u.team])
+        elif u.kind:
             draw_circle(p,3.9,INK)
             draw_circle(p,2.6,TEAM[u.team])
         else:
@@ -251,11 +256,11 @@ func selection():
     boxes.all=Rect2(414,635,125,26)
     label("Select all",Vector2(505,654),15,CYAN if boxes.all.has_point(pos) else WHITE,false,1)
     keycap("F",Vector2(523,648))
-    if boxes.all.has_point(pos): hint="Select all deployed vehicles"
-    for k in [1,2]:
-        var key="light" if k==1 else "heavy"
-        var x=277+(k-1)*133
-        var r=Rect2(x,667,125,66)
+    if boxes.all.has_point(pos): hint="Select all units"
+    for k in [1,2,3]:
+        var key=["","light","heavy","air"][k]
+        var x=274+(k-1)*91
+        var r=Rect2(x,667,85,66)
         boxes[key]=r
         var over=r.has_point(pos)
         var n=0
@@ -267,11 +272,11 @@ func selection():
                 hp+=game.units[id].hp
                 cap+=game.units[id].max_hp
         box(r,Color("143b50") if n else Color("122b3b"),7,CYAN if over else BORDER)
-        if over: hint="Select all "+("Skiffs    1" if k==1 else "Breakers    2")
-        draw_texture_rect(portraits[k],Rect2(x+4,669,75,55),false,WHITE if n else Color("7891a3"))
-        label("×%d"%n,Vector2(x+99,707),19,WHITE if n else GRAY,true,.5)
-        box(Rect2(x+10,722,105,4),INK,2)
-        if cap: box(Rect2(x+10,722,105.*hp/cap,4),CYAN,2)
+        if over: hint="Select all "+game.catalog.NAMES[k]+"s    "+str(k)
+        draw_texture_rect(portraits[k],Rect2(x+1,673,54,40),false,WHITE if n else Color("7891a3"))
+        label("×%d"%n,Vector2(x+65,701),16,WHITE if n else GRAY,true,.5)
+        box(Rect2(x+8,721,69,4),INK,2)
+        if cap: box(Rect2(x+8,721,69.*hp/cap,4),CYAN,2)
     line(Vector2(552,642),Vector2(552,733),BORDER,1.)
     label("ORDERS",Vector2(570,654),14,SUB)
     command("move",570,"Move","M","Move without stopping to fire",game.mode==game.MOVE)
@@ -279,21 +284,23 @@ func selection():
     command("hold",744,"Hold","H","Stop here and defend",false)
 
 func produce(k,x):
-    var r=Rect2(x,667,221,66)
+    var r=Rect2(x,667,149,66)
     var hot=r.has_point(pos)
-    var key="skiff" if k==1 else "breaker"
-    boxes[key]=r
+    var title=game.catalog.NAMES[k]
+    var hotkey=["","Q","E","W"][k]
+    boxes[title.to_lower()]=r
     var cost=int(rules.cost[k])
     var ready=m.gold>=cost and m.pop+m.queue.size()<rules.limit and m.queue.size()<rules.slots
     var c=GOLD if ready else GRAY
     if hot:
-        hint=("Fast recon tank" if k==1 else "Heavy armor, long range")+"    •    %.1fs"%(rules.time[k]*.1)
+        var desc=["","Skiff   •   Fast tank, hits air and ground","Breaker   •   Heavy tank, ground targets only","Kestrel   •   Flies over obstacles, hits air and ground"]
+        hint=desc[k]+"   •   %.1fs"%(rules.time[k]*.1)
     box(r,Color("26536a") if hot else MID,7,CYAN if hot else BORDER)
-    draw_texture_rect(portraits[k],Rect2(x+4,670,86,61),false,WHITE if ready else Color("8a9ca9"))
-    label(key.capitalize(),Vector2(x+90,695),19,WHITE if ready else SUB)
-    alloy(Vector2(x+98,714),7.5)
-    label(cost,Vector2(x+112,720),16,c)
-    keycap("Q" if k==1 else "E",Vector2(x+201,686),hot)
+    draw_texture_rect(portraits[k],Rect2(x+1,678,62,45),false,WHITE if ready else Color("8a9ca9"))
+    label(title,Vector2(x+65,693),17,WHITE if ready else SUB)
+    alloy(Vector2(x+72,714),6.5)
+    label(cost,Vector2(x+84,719),15,c)
+    keycap(hotkey,Vector2(x+133,714),hot)
 
 func production():
     card(Rect2(853,626,497,124))
@@ -306,14 +313,15 @@ func production():
         box(Rect2(1044,645,124,6),INK,3)
         if frac>0: box(Rect2(1044,645,124*frac,6),CYAN,3)
         for i in q.size():
-            hexagon(Vector2(1188+i*22,648),8,CYAN if q[i]==1 else GOLD)
+            hexagon(Vector2(1188+i*22,648),8,[WHITE,CYAN,GOLD,Color("c5acff")][int(q[i])])
         boxes.cancel=Rect2(1290,633,44,28)
         label("×",Vector2(1315,655),23,RED if boxes.cancel.has_point(pos) else SUB,true,.5)
         if boxes.cancel.has_point(pos): hint="Cancel last order and refund    Backspace"
     else:
         label("+%d alloy/s"%[rules.base+(rules.bonus if m.held==1 else 0)],Vector2(1330,654),15,GOLD,true,1)
-    produce(1,873)
-    produce(2,1106)
+    produce(1,870)
+    produce(3,1027)
+    produce(2,1184)
 
 func flash(p,tone,t):
     for i in 8:
@@ -327,6 +335,12 @@ func feedback():
     for u in game.units.values():
         var has=u.uid in game.picked
         var hover=u.uid==game.hover
+        if u.airborne and (hover or has):
+            var foot=game.screen(Vector3(u.position.x,.12,u.position.z))
+            var above=game.screen(u.position)
+            draw_dashed_line(above,foot,Color(TEAM[u.team],.85),1.6,4.)
+            draw_circle(foot,4,INK)
+            draw_circle(foot,2.8,TEAM[u.team])
         if u.kind and not hover and not has and u.hp==u.max_hp and u.team==1: continue
         var p=game.screen(u.position+Vector3.UP*(1.35 if u.kind else 4.0))
         p.y-=12*scale_factor
@@ -335,11 +349,18 @@ func feedback():
             box(Rect2(p.x-w*.5-2,p.y-2,w+4,8),INK,3)
             box(Rect2(p.x-w*.5,p.y,w*u.hp/u.max_hp,4),TEAM[u.team],1)
         if hover and not game.dragging:
-            var name=["Core","Skiff","Breaker"][u.kind]+"   %d / %d"%[u.hp,u.max_hp]
+            var name=game.catalog.NAMES[u.kind]+"   %d / %d"%[u.hp,u.max_hp]
             var width=REG.get_string_size(name,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x+20
             box(Rect2(p-Vector2(width*.5,33),Vector2(width,25)),PANEL,6)
             label(name,p-Vector2(0,15),14,WHITE,false,.5)
     var cap=game.screen(Vector3(0,2.45,0))-Vector2(0,21)
+    # Keep the tag clear of aircraft that cross the relay.
+    for u in game.units.values():
+        if not u.airborne: continue
+        var plane=game.screen(u.position+Vector3.UP*.45)
+        if absf(plane.x-cap.x)<76+32*scale_factor and absf(plane.y-cap.y)<14+39*scale_factor:
+            cap=game.screen(Vector3(0,0,3.85))+Vector2(0,17)
+            break
     var col=TEAM[int(m.held)]
     var title=["NEUTRAL","SECURED","HOSTILE"][int(m.held)]
     if abs(m.power)>0 and abs(m.power)<rules.capture: title="%d%%"%roundi(abs(m.power)*100./rules.capture)
@@ -352,7 +373,7 @@ func feedback():
         var rw=(tw-12)*abs(m.power)/rules.capture
         box(Rect2(cap.x-tw*.5+6,cap.y+9,rw,3),RED if m.power<0 else CYAN,1)
     for q in game.pulses:
-        var p=game.screen(game.ground(q[0]))
+        var p=game.screen(game.ground(q[0])+Vector3.UP*q[3])
         var r=(13+23*q[1])*scale_factor
         var color=RED if q[2]==game.TARGET else CYAN
         color.a=1-q[1]/.82
@@ -393,7 +414,7 @@ func buttons():
     if game.mode:
         text="Choose a move destination    •    Esc to cancel" if game.mode==game.MOVE else "Choose an attack destination    •    Esc to cancel"
     elif game.message_left>0: text=game.messages
-    elif not game.active: text="Right-click to advance   •   Hold the relay for bonus alloy"
+    elif not game.active: text="3 selects aircraft   •   Right-click to advance   •   Capture with tanks"
     elif not m.winner: text="Next wave   "+timer(m.wave+9)
     if hint: text=hint
     if text:
@@ -417,22 +438,22 @@ func dialog():
         logo(Vector2(683,274))
         label("VICTORY" if win else "DEFEAT",Vector2(683,351),44,CYAN if win else RED,true,.5)
         label("Enemy core destroyed" if win else "Your core was destroyed",Vector2(683,387),22,WHITE,false,.5)
-        label("%s     /     %d vehicles destroyed"%[timer(m.tick),int(m.kills)],Vector2(683,423),17,SUB,false,.5)
+        label("%s     /     %d units destroyed"%[timer(m.tick),int(m.kills)],Vector2(683,423),17,SUB,false,.5)
         option("restart","Play again    R",483,461,247,true)
         option("quit","Quit",744,461,137)
         return
     card(Rect2(378,130,610,506))
     label("FIELD GUIDE" if game.show_help else "PAUSED",Vector2(414,184),30)
     label("Destroy the red core. Keep your blue core intact.",Vector2(415,220),20,CYAN,false)
-    label("Hold the center for %ds to raise income from %d to %d alloy/s."%[rules.capture*.1,rules.base,rules.base+rules.bonus],Vector2(415,250),18,WHITE,false)
+    label("Hold the relay with tanks for %ds to earn %d → %d alloy/s."%[rules.capture*.1,rules.base,rules.base+rules.bonus],Vector2(415,250),18,WHITE,false)
     label("Enemy waves advance every %ds after the first %ds."%[rules.interval*.1,rules.first*.1],Vector2(415,276),18,WHITE,false)
     line(Vector2(416,300),Vector2(950,300),BORDER)
     var rows=[
         ["Click or drag   /   Shift","Select vehicles   /   Add or remove"],
         ["Right-click   /   A","Attack-move or focus a target"],
         ["M   /   H","Move without firing   /   Hold"],
-        ["F   /   1   /   2","All vehicles   /   Skiffs   /   Breakers"],
-        ["Q   /   E   /   Backspace","Train light or heavy   /   Refund last"],
+        ["F   /   1   /   2   /   3","All units   /   Skiffs   /   Breakers   /   Kestrels"],
+        ["Q   /   W   /   E","Train Skiff   /   Kestrel   /   Breaker"],
         ["Wheel   /   Middle drag","Zoom   /   Pan   •   Home resets"],
         ["Space   /   F11   /   V","Pause   /   Fullscreen   /   Sound"]]
     for i in rows.size():

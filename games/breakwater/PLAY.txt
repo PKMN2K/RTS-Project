@@ -7,17 +7,28 @@ library together with the models folder. Launch Breakwater.exe on Windows or run
 run chmod +x Breakwater first. An OpenGL 3.3-capable GPU is recommended.
 No installed game, game data, network connection or editor is required.
 
-Your four blue vehicles start selected. The clock starts with your first
+Your four tanks and one Kestrel start selected. The clock starts with your first
 order. Right-click the gold relay in the middle. Defend it for four seconds
 to boost your alloy income from 4 to 10 per second. Queue another tank,
 press F to include new units and advance on the red core. The first enemy
 wave moves out after 30 seconds. Lose your own core and the match ends.
 
+AIRCRAFT
+
+Press 3 to select your Kestrels. Right-click beyond a rock to fly over it,
+or right-click an enemy aircraft or tank to focus fire. For a retreat, press
+M and click a destination. The aircraft fly straight there without stopping
+to shoot, then hover and defend. H stops the flight early.
+
+Kestrels, Skiffs and cores fire at both air and ground targets. The heavier
+Breaker can only shoot ground targets. Send tanks to capture or contest
+the relay. Aircraft can protect them from above.
+
 MODEL BAY
 
-Press F2 or click Models. Select a unit and choose Try Kestrel for an
-original spacecraft sample. Use the arrows to preview animation clips,
-drag the model to rotate it and use Blue or Red to check team colors.
+Press F2 or click Models. Choose Kestrel to customize the aircraft.
+Use the arrows to preview clips, drag the model to rotate it and use Blue
+or Red to check team colors.
 Choose Apply to change that type on both teams. The game stays paused
 while you work. To undo a choice, select Restore default and Apply.
 
@@ -26,19 +37,19 @@ Keep referenced .dds files next to that model. Filenames are matched
 without regard to case. Choices remember the file path on this device.
 If you move the asset, reselect it. The original files are never modified.
 
-Kestrel demonstrates a visual swap. It inherits the chosen unit's
-movement, weapon, health and collision. There is no flight mode yet.
+A model swap keeps the unit's movement, weapons and health. A tank
+wearing the Kestrel model still drives on the ground.
 
 COMMANDS
 
 Left-click or drag       Select a vehicle or a group
 Shift-click              Add or remove one vehicle
 Double-click             Select that vehicle class
-F / 1 / 2                All vehicles / Skiffs / Breakers
+F / 1 / 2 / 3            All units / Skiffs / Breakers / Kestrels
 Right-click              Advance and fight, or focus a specific enemy
 A or M, then click       Attack-move or move without firing
 H                        Hold and defend
-Q / E                    Train Skiff (60) / Breaker (110)
+Q / W / E                Train Skiff (60) / Kestrel (95) / Breaker (110)
 Backspace                Cancel last queued vehicle with full refund
 Minimap                  Left-click to focus, right-click to order
 Wheel / middle drag      Zoom / pan (arrow keys also pan)

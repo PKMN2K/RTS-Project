@@ -8,14 +8,14 @@
 #define BZ_COAST 64 // polygon samples defining the play surface
 #define BZ_ROCKS 4 // impassable ridges
 enum { BW_RESET, BW_STEP, BW_TRAIN, BW_MOVE, BW_ADVANCE, BW_TARGET, BW_HOLD, BW_CANCEL, BW_MAP };
-enum { BW_OK, BW_CREDIT, BW_CAP, BW_FULL, BW_INVALID };
+enum { BW_OK, BW_CREDIT, BW_CAP, BW_FULL, BW_INVALID, BW_NO_WEAPON };
 
 /* Ground-plane coordinates in hundredths of a world unit, mask indexes edicts. */
 typedef struct { int op, mask, target, x, y; } bwInput_t;
 typedef struct { float x,y,r; } bwPoint_t;
 typedef struct {
     int team, kind, moving, hp, max_hp, serial, victim;
-    float x, y, angle;
+    float x, y, angle, altitude;
 } bwUnit_t;
 typedef struct {
     int tick, credits, power, held, winner, kills, count[3], queued, queue[BZ_QUEUE], left, wave, result;
