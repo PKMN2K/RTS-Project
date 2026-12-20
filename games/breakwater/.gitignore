@@ -1,0 +1,6 @@
+godot/.godot/
+godot/bin/
+godot/*.uid
+godot/*.import
+godot/*.tmp
+godot/fonts/*.import

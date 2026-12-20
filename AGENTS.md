@@ -10,6 +10,7 @@ This codebase is inspired by **Quake 2** (id Software). The developer is deeply 
 
 | Topic | File |
 |-------|------|
+| Breakwater standalone RTS, native simulation, Godot client, build and tests | [docs/games/breakwater/README.md](docs/games/breakwater/README.md) |
 | Architecture, engine boundaries, struct/API discipline, network contracts | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Game/client boundary: universal client, where logic goes, parameters vs results, camera-noise worked example | [docs/architecture/game-client-boundary.md](docs/architecture/game-client-boundary.md) |
 | Client camera samples, Euler snapshot, quat slerp | [docs/architecture/client.md](docs/architecture/client.md) |

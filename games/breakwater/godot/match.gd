@@ -1,0 +1,374 @@
+extends Node3D
+const Isle=preload("res://island.gd")
+const Armor=preload("res://armor.gd")
+const PanelLayer=preload("res://panel.gd")
+const Sounds=preload("res://sound.gd")
+enum { RESET, STEP, TRAIN, MOVE, ADVANCE, TARGET, HOLD, CANCEL, MAP }
+const FULL=52.0
+const CENTER=Vector2(683,384)
+var cam=Camera3D.new()
+var island=Isle.new()
+var hud=PanelLayer.new()
+var audio=Sounds.new()
+var units={}
+var picked=[]
+var m={}
+var rules={}
+var active=false
+var pause=false
+var mode=0
+var phase=0.
+var elapsed=0.
+var zoom=FULL
+var focus=Vector2.ZERO
+var panning=false
+var dragging=false
+var origin=Vector2.ZERO
+var mouse=Vector2(-1,-1)
+var messages=""
+var message_left=0.
+var pulses=[]
+var effects=[]
+var show_help=false
+var hover=0
+
+func _ready():
+    add_child(audio)
+    add_child(island)
+    add_child(cam)
+    cam.projection=Camera3D.PROJECTION_ORTHOGONAL
+    cam.keep_aspect=Camera3D.KEEP_WIDTH
+    cam.near=15
+    cam.far=100
+    camera_update()
+    restart()
+    var layout=JSON.parse_string(BreakwaterSim.dispatch(MAP,0,0,0,0))
+    rules=layout.rules
+    island.set_up(layout)
+    island.animate(0,0)
+    var layer=CanvasLayer.new()
+    add_child(layer)
+    hud.game=self
+    layer.add_child(hud)
+    hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    hud.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    if "--smoke" in OS.get_cmdline_user_args(): call_deferred("smoke")
+
+func restart():
+    for u in units.values(): u.queue_free()
+    units.clear()
+    effects.clear()
+    pulses.clear()
+    picked.clear()
+    mouse=Vector2(-1,-1)
+    mode=0
+    pause=false
+    show_help=false
+    active=false
+    phase=0.
+    elapsed=0.
+    dragging=false
+    panning=false
+    message_left=0.
+    zoom=FULL
+    focus=Vector2.ZERO
+    camera_update()
+    sync(RESET)
+    select_all(false)
+
+func camera_update():
+    var limit=Vector2(1,.52)*(FULL-zoom)*.5
+    focus=focus.clamp(-limit,limit)
+    var target=ground(focus)+Vector3(0,0,.82*zoom/FULL)
+    cam.position=target+Vector3(0,44,41)
+    cam.size=zoom
+    cam.look_at(target)
+
+func ground(v): return Vector3(v.x,0,v.y)
+func screen(p): return cam.unproject_position(p)
+func world(p):
+    var v=cam.project_ray_origin(p)
+    var d=cam.project_ray_normal(p)
+    var result=v-d*v.y/d.y
+    return Vector2(result.x,result.z)
+
+func announce(text):
+    messages=text
+    message_left=2.0
+
+func select_all(sound=true,kind=0):
+    picked.clear()
+    for u in units.values():
+        if u.team==1 and u.kind>0 and (not kind or u.kind==kind): picked.append(u.uid)
+    if sound: audio.play("select")
+
+func mask():
+    var bits=0
+    for id in picked: bits|=1<<id
+    return bits
+
+func player(id):
+    return units.has(id) and units[id].kind and units[id].team==1
+
+func effect(p,kind,team,dest=Vector3.ZERO):
+    effects.append([p,kind,team,0.,dest])
+
+func sync(op,target=0,point=Vector2.ZERO):
+    var x=roundi(point.x*100)
+    var z=roundi(point.y*100)
+    var before=m
+    m=JSON.parse_string(BreakwaterSim.dispatch(op,mask(),target,x,z))
+    if op!=RESET and op!=STEP:
+        if m.result!=0:
+            announce(["","Insufficient alloy","Unit cap reached","Queue full","No valid target"][int(m.result)])
+            audio.play("error")
+            return false
+        if op!=CANCEL: active=true
+        audio.play("order")
+        return true
+    # Resolve events before removing casualties. A lethal shot still needs both endpoints.
+    for row in m.units:
+        var id=int(row[0])
+        if not row[7]: continue
+        if units.has(id) and units[id].serial!=row[1]: remove_unit(id)
+        if not units.has(id):
+            var u=Armor.new()
+            units[id]=u
+            add_child(u)
+            u.set_up(row)
+            if op!=RESET:
+                effect(u.position,2,u.team)
+                if u.team==1: audio.play("spawn")
+        units[id].receive(row)
+    for row in m.units:
+        var id=int(row[0])
+        var victim=int(row[10])
+        if victim and units.has(id) and units.has(victim):
+            var u=units[id]
+            var start=u.goal+Vector3.UP*(.87 if u.kind else 2.5)
+            var hit=units[victim].goal+Vector3.UP*(.6 if units[victim].kind else 1.6)
+            effect(start,0,u.team,hit)
+            audio.play("fire")
+    for row in m.units:
+        if not row[7] and units.has(int(row[0])): remove_unit(int(row[0]))
+    if m.winner and not before.get("winner",0):
+        audio.play("win" if m.winner==1 else "lose")
+        mode=0
+        dragging=false
+        panning=false
+    if m.held and before.get("held",0)!=m.held:
+        announce("Relay captured   +%d alloy/s"%rules.bonus if m.held==1 else "Enemy controls the relay")
+        audio.play("relay")
+    return true
+
+func remove_unit(id):
+    var u=units[id]
+    effect(u.position,1,u.team)
+    audio.play("burst")
+    picked.erase(id)
+    units.erase(id)
+    u.queue_free()
+
+func choose_unit(p):
+    var near=0
+    var dist=9999.
+    for u in units.values():
+        var center=screen(u.position+Vector3.UP*(.45 if u.kind else 1.33))
+        var d=center.distance_to(p)
+        if d < maxf(18,(1. if u.kind else 2.55)*1366/cam.size) and d<dist:
+            near=u.uid
+            dist=d
+    return near
+
+func order(p,enemy=0):
+    if not picked:
+        announce("Select a blue vehicle or press F")
+        audio.play("error")
+        return
+    var op=mode if mode else ADVANCE
+    if enemy and op!=MOVE:
+        op=TARGET
+        p=Vector2(units[enemy].position.x,units[enemy].position.z)
+    p=p.clamp(Vector2(-21,-10),Vector2(21,10))
+    if sync(op,enemy,p):
+        pulses.append([p,0.,op])
+        mode=0
+
+func action(name):
+    match name:
+        "pause":
+            pause=not pause
+            show_help=false
+            dragging=false
+            panning=false
+            mode=0
+        "help":
+            show_help=not show_help
+            pause=show_help
+            dragging=false
+            panning=false
+        "audio":
+            audio.mute=not audio.mute
+            if not audio.mute: audio.play("select")
+        "restart": restart()
+        "quit": get_tree().quit()
+        "resume":
+            pause=false
+            show_help=false
+        "skiff": sync(TRAIN,1)
+        "breaker": sync(TRAIN,2)
+        "cancel": sync(CANCEL)
+        "all": select_all()
+        "light": select_all(true,1)
+        "heavy": select_all(true,2)
+        "hold":
+            mode=0
+            if picked: sync(HOLD)
+            else: announce("Select a squad first")
+        "move","advance":
+            if not picked:
+                announce("Select a squad first")
+                return
+            mode=ADVANCE if name=="advance" else MOVE
+            audio.play("select")
+        "map": pass
+
+func select_area(p,shift):
+    var box=Rect2(origin,p-origin).abs()
+    if not shift: picked.clear()
+    if p.distance_to(origin)<7:
+        var id=choose_unit(p)
+        if player(id):
+            if shift and id in picked: picked.erase(id)
+            elif id not in picked: picked.append(id)
+        elif id==1: announce("Deploy vehicles with Q or E")
+    else:
+        for u in units.values():
+            if player(u.uid) and box.has_point(screen(u.position)) and u.uid not in picked: picked.append(u.uid)
+    if picked: audio.play("select")
+
+func _unhandled_input(e):
+    if e is InputEventKey and e.pressed and not e.echo:
+        if e.keycode==KEY_F11:
+            var win=get_window()
+            win.mode=Window.MODE_WINDOWED if win.mode==Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+            return
+        if m.winner:
+            if e.keycode in [KEY_R,KEY_ENTER]: restart()
+            return
+        if e.keycode==KEY_ESCAPE and (mode or dragging):
+            mode=0
+            dragging=false
+            return
+        if e.keycode in [KEY_ESCAPE,KEY_SPACE]: action("pause")
+        elif e.keycode==KEY_F1: action("help")
+        elif pause:
+            if e.keycode==KEY_R: restart()
+        else:
+            var keys={KEY_Q:"skiff",KEY_E:"breaker",KEY_F:"all",KEY_1:"light",KEY_2:"heavy",
+                KEY_H:"hold",KEY_A:"advance",KEY_M:"move",KEY_BACKSPACE:"cancel",KEY_V:"audio"}
+            if keys.has(e.keycode): action(keys[e.keycode])
+            if e.keycode==KEY_HOME:
+                focus=Vector2.ZERO
+                zoom=FULL
+                camera_update()
+    if e is InputEventMouseMotion:
+        mouse=e.position
+        if panning:
+            focus+=world(past_mouse(e))-world(mouse)
+            camera_update()
+    if not e is InputEventMouseButton: return
+    mouse=e.position
+    if e.button_index==MOUSE_BUTTON_MIDDLE:
+        panning=e.pressed and not pause and not m.winner
+        return
+    if not e.pressed:
+        if e.button_index==MOUSE_BUTTON_LEFT and dragging:
+            dragging=false
+            select_area(mouse,e.shift_pressed)
+        return
+    var name=hud.at(mouse)
+    if name:
+        if name=="map":
+            var p=hud.map_world(mouse)
+            if e.button_index==MOUSE_BUTTON_RIGHT: order(p)
+            elif e.button_index==MOUSE_BUTTON_LEFT:
+                focus=p
+                zoom=minf(34.,zoom)
+                camera_update()
+        elif e.button_index==MOUSE_BUTTON_LEFT: action(name)
+        return
+    if pause or m.winner or hud.covered(mouse): return
+    var id=choose_unit(mouse)
+    var enemy=id if id and units[id].team==2 else 0
+    match e.button_index:
+        MOUSE_BUTTON_LEFT:
+            if mode or (enemy and picked): order(world(mouse),enemy)
+            elif player(id) and e.double_click: select_all(true,units[id].kind)
+            else:
+                dragging=true
+                origin=mouse
+        MOUSE_BUTTON_RIGHT:
+            dragging=false
+            order(world(mouse),enemy)
+        MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP:
+            var old=world(mouse)
+            zoom=clamp(zoom*(1.13 if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else .885),19.,FULL)
+            camera_update()
+            focus+=old-world(mouse)
+            camera_update()
+
+func past_mouse(e):
+    return e.position-e.relative
+
+func _process(dt):
+    if not pause:
+        elapsed+=dt
+        message_left-=dt
+        island.animate(elapsed,int(m.held))
+        if active and not m.winner:
+            phase+=minf(dt,.25)
+            while phase>=.1 and not m.winner:
+                phase-=.1
+                sync(STEP)
+        for u in units.values(): u.animate(dt,phase*10,u.uid in picked)
+        for fx in effects: fx[3]+=dt
+        effects=effects.filter(func(f):return f[3]<[.24,.65,.52][f[1]])
+        for q in pulses: q[1]+=dt
+        pulses=pulses.filter(func(q):return q[1]<.82)
+        var scroll=Input.get_vector("ui_left","ui_right","ui_up","ui_down")
+        if scroll:
+            focus+=scroll*(dt*zoom*.74)
+            camera_update()
+        hover=choose_unit(mouse) if not hud.covered(mouse) else 0
+    hud.queue_redraw()
+
+# A bounded, reproducible exported-game smoke test. Only activated by the command line.
+func smoke():
+    audio.mute=true
+    await get_tree().process_frame
+    if units.size()!=9 or picked.size()!=4:
+        get_tree().quit(10)
+        return
+    action("skiff")
+    order(Vector2.ZERO)
+    for i in 100: sync(STEP)
+    if m.held!=1 or m.pop!=5:
+        get_tree().quit(11)
+        return
+    for i in 160:
+        if not i%5:
+            select_all(false)
+            if m.gold>=rules.cost[1]: sync(TRAIN,1)
+            order(Vector2(17.6,0))
+        for j in 10: sync(STEP)
+        if m.winner: break
+    if m.winner!=1 or not m.kills:
+        get_tree().quit(12)
+        return
+    restart()
+    if active or m.tick or units.size()!=9:
+        get_tree().quit(13)
+        return
+    print("BREAKWATER PASS: production, capture, combat, victory, restart")
+    get_tree().quit(0)

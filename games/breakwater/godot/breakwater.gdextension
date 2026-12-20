@@ -1,0 +1,8 @@
+[configuration]
+entry_symbol = "breakwater_init"
+compatibility_minimum = "4.8"
+reloadable = false
+
+[libraries]
+linux.x86_64 = "res://bin/breakwater.so"
+windows.x86_64 = "res://bin/breakwater.dll"

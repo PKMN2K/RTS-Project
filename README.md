@@ -1,3 +1,21 @@
+# Breakwater
+
+A standalone real-time strategy prototype in this OpenRealm fork. Control the blue armored squad, contest the relay and destroy the red core. Godot 4.8 renders the island and handles input and audio. OpenRealm's native C code runs movement, routing, unit orders and combat. **No Warcraft III or other retail game files are required.**
+
+[Play and build guide](docs/games/breakwater/README.md) · [Controls](games/breakwater/PLAY.txt) · [Game code](games/breakwater)
+
+![Breakwater island skirmish](docs/games/breakwater/skirmish.jpg)
+
+On Linux x64 with GNU Make, GCC and Godot 4.8 on PATH, run the following command from the root of the repository.
+
+```sh
+make -f games/breakwater/Makefile play
+```
+
+The original OpenRealm targets and their separate installation instructions follow below.
+
+---
+
 # OpenRealm
 
 OpenRealm is an open-source, Quake-style engine and compatibility project for Blizzard-era game data. Warcraft III is the primary playable target and runs on Windows, Linux, macOS, and iPad; StarCraft II and World of Warcraft provide additional format and renderer targets.

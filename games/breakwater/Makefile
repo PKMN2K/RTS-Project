@@ -1,0 +1,41 @@
+# Run at repository root: make -f games/breakwater/Makefile
+BW := games/breakwater
+ENGINE := games/starcraft-2/game
+INCLUDES := -I. -Ishared -Ishared/types -I$(BW)/game -Igames/starcraft-2 -Ibuild/breakwater
+BASE := $(INCLUDES) -std=gnu11 -Wall -Wno-unused-function -fno-strict-aliasing -O2
+CFILES := $(BW)/game/battle.c $(BW)/game/snapshot.c $(BW)/game/island.c server/sv_world.c shared/source/vector2.c shared/source/vector3.c \
+          $(ENGINE)/skills/s_attack.c $(ENGINE)/skills/s_orders.c
+GODOT ?= godot
+WINCC ?= x86_64-w64-mingw32-gcc
+BIN := $(BW)/godot/bin
+.PHONY: linux windows test
+linux: build/breakwater/gdextension_interface.h $(BW)/godot/.godot/extension_list.cfg
+	mkdir -p $(BIN)
+	$(CC) $(BASE) -fPIC -shared -fvisibility=hidden -Wl,-z,defs $(CFILES) $(BW)/game/bridge.c -lm -o $(BIN)/breakwater.so
+windows: build/breakwater/gdextension_interface.h $(BW)/godot/.godot/extension_list.cfg
+	mkdir -p $(BIN)
+	$(WINCC) $(BASE) -shared -static-libgcc $(CFILES) $(BW)/game/bridge.c -lm -o $(BIN)/breakwater.dll
+# Register before the first editor scan. Preserve any existing list maintained by the editor.
+$(BW)/godot/.godot/extension_list.cfg:
+	mkdir -p $(BW)/godot/.godot
+	printf '%s\n' 'res://breakwater.gdextension' > $@
+build/breakwater/gdextension_interface.h:
+	mkdir -p build/breakwater
+	cd build/breakwater && $(GODOT) --headless --dump-gdextension-interface
+test:
+	mkdir -p build/breakwater
+	$(CC) $(BASE) $(EXTRA) $(CFILES) $(BW)/tests/skirmish.c -lm -o build/breakwater/skirmish
+	build/breakwater/skirmish
+
+# Linux developer shortcuts. Import first so Godot discovers the extension and fonts.
+.PHONY: play check
+play: linux
+	$(GODOT) --headless --path $(BW)/godot --import
+	$(GODOT) --path $(BW)/godot
+
+check: linux test
+	$(GODOT) --headless --path $(BW)/godot --import
+	$(GODOT) --headless --path $(BW)/godot --quit-after 120 -- --smoke > build/breakwater/match.log 2>&1
+	grep 'BREAKWATER PASS' build/breakwater/match.log
+	$(GODOT) --headless --path $(BW)/godot --quit-after 60 --script ../tests/controls.gd > build/breakwater/controls.log 2>&1
+	grep 'BREAKWATER PASS' build/breakwater/controls.log

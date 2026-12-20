@@ -1,0 +1,301 @@
+/* Breakwater owns the map, economy, command policy and bot. OpenRealm owns unit simulation. */
+#include <stdlib.h>
+#include <stdio.h>
+#include <math.h>
+#include "battle.h"
+#include "games/starcraft-2/game/g_sc2_local.h"
+#include "games/starcraft-2/game/hud/hud.h"
+
+#include "rules.h"
+
+blueprint_t const plans[3]={
+    {"Core",0,0,860,1.9f,0,6.0f,.9f,17,2},
+    {"Skiff",60,30,110,.61f,4.2f,4.8f,.7f,13,0},
+    {"Breaker",110,55,205,.78f,2.85f,6.3f,1.4f,33,2},
+};
+static animation_t const anims[]={
+    {.name="Stand",.interval={0,1000}},
+    {.name="Walk",.interval={1000,2000}},
+    {.name="Attack",.interval={2000,2250}},
+    {.name="Death",.interval={3000,3600}}
+};
+static bwState_t match;
+static int serial, waves;
+static edict_t sc2_edicts[BZ_SLOTS], sc2_waypoints[BZ_SLOTS];
+static gameClient_t local;
+sc2PlayerState_t sc2_players[32];
+sc2Level_t sc2_level;
+struct game_import gi;
+struct game_export globals;
+struct game_export *ge=&globals;
+
+extern void SV_ClearWorld(void);
+extern void SV_LinkEntity(edict_t *);
+extern void SV_UnlinkEntity(edict_t *);
+extern uint32_t SV_AreaEdicts(box2_t const *,edict_t **,uint32_t,bool (*)(edict_t const *));
+extern void bw_island(bwState_t *state);
+
+/* Use a small edict pool and the shared game scheduler in this host. */
+#include "games/starcraft-2/game/g_unit.h"
+#include "games/starcraft-2/game/g_motion.h"
+
+static blueprint_t const *plan(cstring_t id) {
+    for (int i=0;i<3;i++) if (!strcmp(id,plans[i].id)) return &plans[i];
+    return NULL;
+}
+
+/* Satisfy the engine catalog interface directly, without file IO, a script VM or asset lookups. */
+uint32_t SC2_MapUnitLinks(cstring_t id,int kind,char (*links)[SC2_LINK_LEN],uint32_t max) {
+    if (kind!=SC2_LINK_ABIL || max<2 || !plan(id)) return 0;
+    strlcpy(links[0],"attack",SC2_LINK_LEN);
+    strlcpy(links[1],"move",SC2_LINK_LEN);
+    return plan(id)->speed ? 2 : 1;
+}
+uint32_t SC2_MapUnitWeapons(cstring_t id,sc2UnitWeapon_t *weapons,uint32_t max) {
+    if (!max || !plan(id)) return 0;
+    strlcpy(weapons->link,id,sizeof(weapons->link));
+    return 1;
+}
+uint64_t SC2_MapUnitTargetFlags(cstring_t id) { return 1ull<<6; } /* All vehicles are ground-based. */
+bool SC2_MapWeaponPresentation(cstring_t id,sc2WeaponPresentation_t *out) {
+    blueprint_t const *p=plan(id);
+    if (!p) return false;
+    *out=(sc2WeaponPresentation_t){.range=p->range,.period=p->period,.effect_count=1};
+    out->effects[0].amount=p->damage;
+    return true;
+}
+bool SC2_MapUnitPresentation(cstring_t id,sc2UnitPresentation_t *out) {
+    blueprint_t const *p=plan(id);
+    if (!p) return false;
+    *out=(sc2UnitPresentation_t){.armor=p->armor};
+    return true;
+}
+animation_t const *G_GetAnimation(uint32_t model,cstring_t name) {
+    for (int i=0;i<4;i++) if (!strcmp(anims[i].name,name)) return anims+i;
+    return NULL;
+}
+bool SC2_HUD_CommandEnabled(edict_t const *ent,cstring_t cmd) {
+    return ent && ent->inuse && SC2_UnitAlive(&ent->unit) && (ent->move.mobile || !strcmp(cmd,"attack,Execute") || !strcmp(cmd,"move,HoldPos"));
+}
+
+/* Receive actual damage events, including lethal hits. No speculative client projectiles. */
+void galaxy_combat_damage(jass_t *vm,void *source,void *target,float damage,bool died) {
+    edict_t *src=source,*dst=target;
+    match.units[src->s.number].victim=dst->s.number;
+    if (!died) return;
+    dst->move.mobile=false;
+    if (!match.units[dst->s.number].kind) match.winner=src->s.player;
+    else {
+        match.count[dst->s.player]--;
+        if (dst->s.player==2) match.kills++;
+    }
+}
+
+static uint32_t clock_ms(void) { return match.tick*FRAMETIME; }
+static bool no_footprint(edict_t const *ent) { return ent->svflags & SVF_DEADMONSTER; }
+
+/* CommandPoint emits a local confirmation in the standard server protocol.
+ * This in-process client uses the synchronous response and has no network stream. */
+static void confirm(pfWriteType_t type,void const *value) { (void)type; (void)value; }
+static void local_only(edict_t *client) { (void)client; }
+
+/* Dead slots are recycled with a serial so the client can distinguish new arrivals. */
+static int spawn(int team,int kind,vec2_t pos) {
+    int id;
+    for (id=1;id<globals.num_edicts;id++) if (!SC2_UnitAlive(&sc2_edicts[id].unit)) break;
+    if (id>=BZ_SLOTS) return 0;
+    blueprint_t const *p=&plans[kind];
+    edict_t *ent=&sc2_edicts[id];
+    if (id<globals.num_edicts) {
+        gi.UnlinkEntity(ent);
+        for (int k=1;k<globals.num_edicts;k++)
+            if (sc2_edicts[k].order.target==id) sc2_edicts[k].order.target=0;
+    } else globals.num_edicts++;
+    *ent=(edict_t){.inuse=true,.collision=p->radius,.move.mobile=kind!=0,.svflags=kind ? SVF_MONSTER : 0};
+    ent->s.number=id;
+    ent->s.player=team;
+    ent->s.origin2=pos;
+    ent->s.radius=p->radius;
+    ent->s.angle=team==1 ? 0 : M_PI;
+    ent->s.model=kind+1;
+    sc2MapObject_t obj={.id=id,.radius=p->radius};
+    strlcpy(obj.name,p->id,sizeof(obj.name));
+    obj.unit_properties[0]=obj.unit_properties[2]=p->hp;
+    obj.unit_properties[20]=p->speed;
+    SC2_UnitInit(ent,&obj);
+    SC2_UnitChanged(ent);
+    SC2_StopUnit(ent);
+    match.units[id]=(bwUnit_t){.serial=++serial,.kind=kind,.team=team,.max_hp=p->hp};
+    if (kind) match.count[team]++;
+    return id;
+}
+
+/* The same selection checks, point/target commands and order logic drive both sides. */
+static void send_order(int id,bwInput_t const *in,vec2_t point) {
+    edict_t *cl=sc2_edicts,*u=sc2_edicts+id;
+    local.ps.number=u->s.player;
+    SC2_UnitSelect(u,u->s.player,true);
+    SC2_CancelCommand(cl);
+    if (in->op==BW_TARGET) SC2_CommandTarget(cl,in->target);
+    else if (in->op==BW_HOLD) SC2_CommandButton(cl,"move,HoldPos");
+    else {
+        SC2_CommandButton(cl,in->op==BW_MOVE ? "move,Move" : "attack,Execute");
+        SC2_CommandPoint(cl,&point);
+    }
+    SC2_UnitSelect(u,u->s.player,false);
+    local.ps.number=1;
+}
+
+/* Deploy a formation around the rally point instead of piling up on one cell. */
+static void group_order(int team,bwInput_t const *in) {
+    int ids[BZ_LIMIT],n=0;
+    for (int i=3;i<globals.num_edicts;i++) {
+        edict_t *u=sc2_edicts+i;
+        if ((in->mask & (1<<i)) && u->s.player==team && SC2_UnitAlive(&u->unit)) ids[n++]=i;
+    }
+    if (!n || (in->op==BW_TARGET && (in->target<=0 || in->target>=globals.num_edicts ||
+        sc2_edicts[in->target].s.player==team || !SC2_UnitAlive(&sc2_edicts[in->target].unit)))) {
+        match.result=BW_INVALID;
+        return;
+    }
+    int cols=n>9 ? 4 : n>4 ? 3 : n>1 ? 2 : 1, rows=(n+cols-1)/cols;
+    for (int i=0;i<n;i++) {
+        vec2_t pos={in->x*.01f+1.78f*(i%cols-.5f*(cols-1)),in->y*.01f+1.78f*(i/cols-.5f*(rows-1))};
+        send_order(ids[i],in,pos);
+    }
+}
+
+static void init_match(void) {
+    serial=waves=0;
+    match=(bwState_t){.credits=BZ_START_ALLOY,.wave=BZ_FIRST_WAVE};
+    local=(gameClient_t){.ps.number=1};
+    memset(sc2_edicts,0,sizeof(sc2_edicts));
+    memset(sc2_waypoints,0,sizeof(sc2_waypoints));
+    memset(&sc2_level,0,sizeof(sc2_level));
+    sc2_edicts[0].client=&local;
+    globals.num_edicts=1;
+    gi.ClearWorld();
+    spawn(1,0,(vec2_t){-17.5f,0});
+    spawn(2,0,(vec2_t){17.5f,0});
+    bw_island(&match);
+    spawn(1,1,(vec2_t){-12.1f,-2.2f});
+    spawn(1,1,(vec2_t){-11.5f,0});
+    spawn(1,1,(vec2_t){-12.1f,2.2f});
+    spawn(1,2,(vec2_t){-14.1f,0});
+    spawn(2,1,(vec2_t){12,-1.5f});
+    spawn(2,1,(vec2_t){12,1.5f});
+    spawn(2,2,(vec2_t){14,0});
+    /* The batteries and all starting vehicles defend their initial positions. */
+    for (int i=1;i<globals.num_edicts;i++) send_order(i,&(bwInput_t){.op=BW_HOLD},(vec2_t){0});
+}
+
+static void production(int kind) {
+    if (kind<1 || kind>2) match.result=BW_INVALID;
+    else if (match.queued==BZ_QUEUE) match.result=BW_FULL;
+    else if (match.count[1]+match.queued>=BZ_LIMIT) match.result=BW_CAP;
+    else if (match.credits<plans[kind].cost) match.result=BW_CREDIT;
+    else {
+        match.credits-=plans[kind].cost;
+        if (!match.queued) match.left=plans[kind].ticks;
+        match.queue[match.queued++]=kind;
+    }
+}
+
+/* Avoid coincident centers. The contact solver needs a direction to separate two units. */
+static vec2_t launch_point(int team,int kind) {
+    float sign=team==1 ? -1.f : 1.f, best=-100.f;
+    vec2_t chosen={0};
+    for (int col=0;col<4;col++) for (int row=0;row<5;row++) {
+        vec2_t p={sign*(14.25f-col*1.8f),(((serial+row)%5)-2)*1.7f};
+        float clearance=100.f;
+        for (int i=1;i<globals.num_edicts;i++) {
+            edict_t *u=sc2_edicts+i;
+            if (!SC2_UnitAlive(&u->unit)) continue;
+            clearance=fminf(clearance,Vector2_distance(&p,&u->s.origin2)-u->collision-plans[kind].radius);
+        }
+        if (clearance>=0) return p;
+        if (clearance>best) { chosen=p; best=clearance; }
+    }
+    return chosen;
+}
+
+static int reinforce(int team,int kind) {
+    int id=spawn(team,kind,launch_point(team,kind));
+    if (id) send_order(id,&(bwInput_t){.op=BW_HOLD},(vec2_t){0});
+    return id;
+}
+
+/* Every 24 seconds the opponent sends a group through the relay. Pressure grows to a fixed cap. */
+static void run_bot(void) {
+    if (--match.wave) return;
+    waves++;
+    int size=MIN(6,2+waves/2);
+    for (int i=0;i<size && match.count[2]<BZ_LIMIT;i++) reinforce(2,i%3==1 ? 2 : 1);
+    group_order(2,&(bwInput_t){.op=BW_ADVANCE,.mask=0x7ffffff8,.x=-1750});
+    match.wave=BZ_INTERVAL;
+}
+
+static void update_relay(void) {
+    int sides=0;
+    for (int i=3;i<globals.num_edicts;i++) {
+        edict_t *u=sc2_edicts+i;
+        if (SC2_UnitAlive(&u->unit) && Vector2_len(&u->s.origin2)<=BZ_RADIUS) sides|=u->s.player;
+    }
+    if (sides==1 && match.power<BZ_CAPTURE) match.power++;
+    if (sides==2 && match.power>-BZ_CAPTURE) match.power--;
+    if (!match.power) match.held=0;
+    if (match.power==BZ_CAPTURE) match.held=1;
+    if (match.power==-BZ_CAPTURE) match.held=2;
+    if (match.tick%10==0) match.credits+=BZ_BASE_ALLOY+(match.held==1 ? BZ_BONUS_ALLOY : 0);
+}
+
+/* One server tick. Match-specific logic wraps the same unit scheduler used in the upstream engine. */
+static void run_frame(void) {
+    match.tick++;
+    if (match.queued && --match.left==0) {
+        reinforce(1,match.queue[0]);
+        match.queued--;
+        memmove(match.queue,match.queue+1,match.queued*sizeof(int));
+        match.left=match.queued ? plans[match.queue[0]].ticks : 0;
+    }
+    run_bot();
+    SC2_StepUnits();
+    update_relay();
+}
+
+void bw_shutdown(void) { CM_SetupPathMap(0,0,NULL); }
+
+bwState_t const *bw_dispatch(bwInput_t const *in) {
+    match.result=BW_OK;
+    for (int i=1;i<globals.num_edicts;i++) match.units[i].victim=0;
+    if (in->op==BW_RESET || !globals.edicts) {
+        gi=(struct game_import){.GetTime=clock_ms,.LinkEntity=SV_LinkEntity,.UnlinkEntity=SV_UnlinkEntity,
+            .BoxEdicts=SV_AreaEdicts,.ClearWorld=SV_ClearWorld,.Write=confirm,.unicast=local_only};
+        globals=(struct game_export){.edicts=sc2_edicts,.edict_size=sizeof(edict_t),.max_clients=1,.max_edicts=BZ_SLOTS,
+            .Init=init_match,.RunFrame=run_frame,.Shutdown=bw_shutdown,.GetWorldBounds=CM_GetWorldBounds,
+            .PathingEntityIsIgnored=no_footprint};
+        ge->Init();
+    } else if (!match.winner) {
+        switch (in->op) {
+        case BW_STEP: ge->RunFrame(); break;
+        case BW_TRAIN: production(in->target); break;
+        case BW_CANCEL:
+            if (match.queued) match.credits+=plans[match.queue[--match.queued]].cost;
+            if (!match.queued) match.left=0;
+            break;
+        case BW_MOVE: case BW_ADVANCE: case BW_TARGET: case BW_HOLD: group_order(1,in); break;
+        case BW_MAP: break;
+        default: match.result=BW_INVALID;
+        }
+    }
+    for (int i=1;i<globals.num_edicts;i++) {
+        bwUnit_t *v=&match.units[i];
+        edict_t *u=&sc2_edicts[i];
+        v->x=u->s.origin.x;
+        v->y=u->s.origin.y;
+        v->angle=u->s.angle;
+        v->moving=u->move.moving;
+        v->hp=(int)ceilf(u->unit.vitals[0].value);
+    }
+    return &match;
+}

@@ -1,0 +1,36 @@
+BREAKWATER
+Island skirmish for one player
+
+Extract the whole ZIP. Keep the program, Breakwater.pck and the native
+library in the same folder. Launch Breakwater.exe on Windows or run
+./Breakwater on Linux. If your Linux extractor removed the executable bit,
+run chmod +x Breakwater first. An OpenGL 3.3-capable GPU is recommended.
+No installed game, game data, network connection or editor is required.
+
+Your four blue vehicles start selected. The clock starts with your first
+order. Right-click the gold relay in the middle. Defend it for four seconds
+to boost your alloy income from 4 to 10 per second. Queue another tank,
+press F to include new units and advance on the red core. The first enemy
+wave moves out after 30 seconds. Lose your own core and the match ends.
+
+COMMANDS
+
+Left-click or drag       Select a vehicle or a group
+Shift-click              Add or remove one vehicle
+Double-click             Select that vehicle class
+F / 1 / 2                All vehicles / Skiffs / Breakers
+Right-click              Advance and fight, or focus a specific enemy
+A or M, then click       Attack-move or move without firing
+H                        Hold and defend
+Q / E                    Train Skiff (60) / Breaker (110)
+Backspace                Cancel last queued vehicle with full refund
+Minimap                  Left-click to focus, right-click to order
+Wheel / middle drag      Zoom / pan (arrow keys also pan)
+Home                     Reset camera
+F1 / Space / Esc         Guide / pause / cancel or pause
+F11 / V                  Fullscreen / sound
+R                        Restart from pause or after the match
+
+The original game uses OpenRealm's C simulation and Godot 4.8 for 3D
+graphics, input and audio. See the included license notices.
+Source and build guide at https://github.com/PKMN2K/RTS-Project
