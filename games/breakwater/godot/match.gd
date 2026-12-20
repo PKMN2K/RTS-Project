@@ -6,6 +6,8 @@ const Sounds=preload("res://sound.gd")
 enum { RESET, STEP, TRAIN, MOVE, ADVANCE, TARGET, HOLD, CANCEL, MAP }
 const FULL=52.0
 const CENTER=Vector2(683,384)
+var catalog=preload("res://catalog.gd").new()
+var bay=preload("res://model_bay.gd").new()
 var cam=Camera3D.new()
 var island=Isle.new()
 var hud=PanelLayer.new()
@@ -33,6 +35,15 @@ var show_help=false
 var hover=0
 
 func _ready():
+    if not catalog.start():
+        push_error(catalog.error)
+        set_process(false)
+        set_process_unhandled_input(false)
+        var notice=Label.new()
+        notice.text=catalog.error+"\nKeep the models folder beside Breakwater and restart."
+        notice.position=Vector2(65,96)
+        add_child(notice)
+        return
     add_child(audio)
     add_child(island)
     add_child(cam)
@@ -52,6 +63,11 @@ func _ready():
     layer.add_child(hud)
     hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     hud.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    add_child(bay)
+    bay.connect_to(self)
+    if catalog.warnings:
+        push_warning(str(catalog.warnings))
+        announce("Model restored. Open Models for details.")
     if "--smoke" in OS.get_cmdline_user_args(): call_deferred("smoke")
 
 func restart():
@@ -135,7 +151,7 @@ func sync(op,target=0,point=Vector2.ZERO):
             var u=Armor.new()
             units[id]=u
             add_child(u)
-            u.set_up(row)
+            u.set_up(row,catalog)
             if op!=RESET:
                 effect(u.position,2,u.team)
                 if u.team==1: audio.play("spawn")
@@ -196,6 +212,7 @@ func order(p,enemy=0):
 
 func action(name):
     match name:
+        "models": bay.open()
         "pause":
             pause=not pause
             show_help=false
@@ -248,6 +265,12 @@ func select_area(p,shift):
     if picked: audio.play("select")
 
 func _unhandled_input(e):
+    if bay.opened:
+        bay.handle(e)
+        return
+    if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F2:
+        bay.open()
+        return
     if e is InputEventKey and e.pressed and not e.echo:
         if e.keycode==KEY_F11:
             var win=get_window()

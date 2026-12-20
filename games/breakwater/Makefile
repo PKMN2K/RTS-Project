@@ -39,3 +39,19 @@ check: linux test
 	grep 'BREAKWATER PASS' build/breakwater/match.log
 	$(GODOT) --headless --path $(BW)/godot --quit-after 60 --script ../tests/controls.gd > build/breakwater/controls.log 2>&1
 	grep 'BREAKWATER PASS' build/breakwater/controls.log
+	$(GODOT) --headless --path $(BW)/godot --quit-after 90 --script ../tests/models.gd > build/breakwater/models.log 2>&1
+	grep 'BREAKWATER PASS' build/breakwater/models.log
+	! grep -E 'SCRIPT ERROR|^ERROR:' build/breakwater/match.log build/breakwater/controls.log build/breakwater/models.log
+
+# Keep model sources loose in exports. A mapper can edit them without a PCK rebuild.
+.PHONY: export-linux export-windows
+export-linux: linux
+	mkdir -p build/breakwater/linux
+	$(GODOT) --headless --path $(BW)/godot --import
+	$(GODOT) --headless --path $(BW)/godot --export-release Linux "$(CURDIR)/build/breakwater/linux/Breakwater"
+	cp -R $(BW)/models build/breakwater/linux/
+export-windows: windows
+	mkdir -p build/breakwater/windows
+	$(GODOT) --headless --path $(BW)/godot --import
+	$(GODOT) --headless --path $(BW)/godot --export-release Windows "$(CURDIR)/build/breakwater/windows/Breakwater.exe"
+	cp -R $(BW)/models build/breakwater/windows/

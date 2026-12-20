@@ -2,7 +2,9 @@
 
 A standalone real-time strategy prototype in this OpenRealm fork. Control the blue armored squad, contest the relay and destroy the red core. Godot 4.8 renders the island and handles input and audio. OpenRealm's native C code runs movement, routing, unit orders and combat. **No Warcraft III or other retail game files are required.**
 
-[Play and build guide](docs/games/breakwater/README.md) · [Controls](games/breakwater/PLAY.txt) · [Game code](games/breakwater)
+Press **F2** to try the Kestrel spacecraft or load an original M3 model with DDS textures. Preview animation clips and team colors, then apply to a unit type without recompiling.
+
+[Model Bay guide](docs/games/breakwater/models.md) · [Play and build guide](docs/games/breakwater/README.md) · [Controls](games/breakwater/PLAY.txt) · [Game code](games/breakwater)
 
 ![Breakwater island skirmish](docs/games/breakwater/skirmish.jpg)
 

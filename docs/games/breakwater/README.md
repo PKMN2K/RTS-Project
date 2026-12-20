@@ -6,13 +6,17 @@ Breakwater is a single-player 3D skirmish on one island. Take the center relay, 
 
 ## Play
 
-Extract the complete package and launch `Breakwater.exe` on Windows x64 or `./Breakwater` on Linux x64. Keep the PCK and native library next to the executable. All terrain, vehicles, buildings, effects and sounds are generated locally. Neither development nor play requires installed games or retail data.
+Extract the complete package and launch `Breakwater.exe` on Windows x64 or `./Breakwater` on Linux x64. Keep the PCK, native library and `models/` folder next to the executable. The vehicles and core use original M3 models and DDS maps. Terrain, effects and sounds are generated locally. Neither development nor play requires installed games or retail data.
 
 1. Right-click the gold relay. Your four blue vehicles start selected. Four uncontested seconds there raise income from 4 to 10 alloy per second.
 2. Press Q to train a Skiff or E for a tougher, longer-range Breaker. Reinforcements defend the base until ordered forward. Backspace cancels and refunds the last order in the queue.
 3. Press F to include reinforcements, then right-click the ground near the red core to engage along the way. Right-click an enemy directly to focus fire. The first counterattack starts at 30 seconds, then waves deploy every 24 seconds.
 
 Use left-click or a selection box to pick units. Shift toggles a clicked unit or adds a selection box. A and M arm attack-move and move commands. H orders units to hold. Zoom with the wheel, pan with the middle button or arrows, and reset with Home. The minimap accepts camera jumps and right-click orders. F1 opens the guide. See [all controls](../../../games/breakwater/PLAY.txt).
+
+## Customize models
+
+Open **Models** or press **F2** to try the included Kestrel spacecraft, inspect clips and team colors, or drop a custom MD34 model into the match. See the [Model Bay guide and format coverage](models.md).
 
 ## Build from source
 
@@ -53,15 +57,11 @@ The standalone tests verify ownership, targeting, hold and move, spending, refun
 Install the matching Godot export templates and compile each target's library. On a Linux export host with MinGW-w64, use the following commands.
 
 ```sh
-make -f games/breakwater/Makefile linux windows
-mkdir -p build/breakwater/linux build/breakwater/windows
-godot --headless --path games/breakwater/godot --import
-godot --headless --path games/breakwater/godot --export-release Linux "$PWD/build/breakwater/linux/Breakwater"
-godot --headless --path games/breakwater/godot --export-release Windows "$PWD/build/breakwater/windows/Breakwater.exe"
+make -f games/breakwater/Makefile export-linux export-windows
 build/breakwater/linux/Breakwater --headless -- --smoke
 ```
 
-Package each executable with the corresponding PCK and library copied by Godot. Include [PLAY.txt](../../../games/breakwater/PLAY.txt), the [OpenRealm license](../../../LICENSE), the [Barlow license](../../../games/breakwater/godot/fonts/OFL.txt) and Godot's [license](https://github.com/godotengine/godot/blob/4.8-stable/LICENSE.txt) and [third-party notices](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt). On Windows the same `--headless -- --smoke` arguments run the bounded match. Success exits with code 0 and prints the pass marker where a console is available.
+Package each executable with its PCK, native library and the complete loose `models/` directory copied by the Makefile. Include [PLAY.txt](../../../games/breakwater/PLAY.txt), the [OpenRealm license](../../../LICENSE), the [Barlow license](../../../games/breakwater/godot/fonts/OFL.txt) and Godot's [license](https://github.com/godotengine/godot/blob/4.8-stable/LICENSE.txt) and [third-party notices](https://github.com/godotengine/godot/blob/4.8-stable/COPYRIGHT.txt). On Windows the same `--headless -- --smoke` arguments run the bounded match. Success exits with code 0 and prints the pass marker where a console is available.
 
 ## Code map and customization
 
@@ -71,7 +71,8 @@ Package each executable with the corresponding PCK and library copied by Godot. 
 | Vehicle statistics, formation spacing, reinforcement logic, AI and objectives | [game/battle.c](../../../games/breakwater/game/battle.c) |
 | Coast and solid rock positions, map conversion and collision grid | [game/island.c](../../../games/breakwater/game/island.c) |
 | Mouse and keyboard bindings, simulation clock, camera, selection | [godot/match.gd](../../../games/breakwater/godot/match.gd) |
-| Vehicles, core and terrain meshes | [armor.gd](../../../games/breakwater/godot/armor.gd), [island.gd](../../../games/breakwater/godot/island.gd) and [facets.gd](../../../games/breakwater/godot/facets.gd) |
+| M3 unit assets, DDS materials and animation | [Model Bay guide](models.md) and [original models](../../../games/breakwater/models) |
+| Unit presentation and terrain | [armor.gd](../../../games/breakwater/godot/armor.gd), [island.gd](../../../games/breakwater/godot/island.gd) and [facets.gd](../../../games/breakwater/godot/facets.gd) |
 | HUD, portraits, feedback, audio | [panel.gd](../../../games/breakwater/godot/panel.gd) and [sound.gd](../../../games/breakwater/godot/sound.gd) |
 
 Rebuild the native library after tuning rules. The initial map response supplies the HUD's unit costs, training times, cap, relay radius, capture duration, income and wave timings. Adjust the scenario tests when changing the starting balance.
@@ -79,7 +80,7 @@ Rebuild the native library after tuning rules. The initial map response supplies
 ### How OpenRealm runs a match
 
 - The native host creates one in-process match and an OpenRealm game export table. It supplies an original, in-memory catalog, fixed island geometry, clock, local player and bot. Each simulation step advances 100 ms. The stock game client and external map loaders are outside this path.
-- The host reuses the engine's existing C game module under `games/starcraft-2/game/`. Both targets include `g_unit.h` and the shared `g_motion.h` scheduler. `skills/s_orders.c` handles move, attack, target and hold. `skills/s_attack.c` resolves weapons and damage. `server/sv_world.c` supplies spatial queries. The island translation unit includes `server/sv_routing.c` with this target's map callbacks. Identifiers inherited from engine modules refer to source code in this repository. No game archive, external game executable, model or texture is loaded.
+- The host reuses the engine's existing C game module under `games/starcraft-2/game/`. Both targets include `g_unit.h` and the shared `g_motion.h` scheduler. `skills/s_orders.c` handles move, attack, target and hold. `skills/s_attack.c` resolves weapons and damage. `server/sv_world.c` supplies spatial queries. The island translation unit includes `server/sv_routing.c` with this target's map callbacks. Identifiers inherited from engine modules refer to source code in this repository. The C simulation loads no game archive, external executable or graphics data. Godot reads the original loose models and textures.
 - Godot sends commands through the GDExtension in `game/bridge.c`. It renders the returned state, interpolating between the last two native positions. Starting interpolation at the last displayed position instead can freeze movement at exactly one tick per frame. The C host owns damage, movement, economy and victory. Neither the upstream network protocol nor its save format changes.
 
 ### Local interface

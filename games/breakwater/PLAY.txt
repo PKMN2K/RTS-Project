@@ -2,7 +2,7 @@ BREAKWATER
 Island skirmish for one player
 
 Extract the whole ZIP. Keep the program, Breakwater.pck and the native
-library in the same folder. Launch Breakwater.exe on Windows or run
+library together with the models folder. Launch Breakwater.exe on Windows or run
 ./Breakwater on Linux. If your Linux extractor removed the executable bit,
 run chmod +x Breakwater first. An OpenGL 3.3-capable GPU is recommended.
 No installed game, game data, network connection or editor is required.
@@ -12,6 +12,22 @@ order. Right-click the gold relay in the middle. Defend it for four seconds
 to boost your alloy income from 4 to 10 per second. Queue another tank,
 press F to include new units and advance on the red core. The first enemy
 wave moves out after 30 seconds. Lose your own core and the match ends.
+
+MODEL BAY
+
+Press F2 or click Models. Select a unit and choose Try Kestrel for an
+original spacecraft sample. Use the arrows to preview animation clips,
+drag the model to rotate it and use Blue or Red to check team colors.
+Choose Apply to change that type on both teams. The game stays paused
+while you work. To undo a choice, select Restore default and Apply.
+
+You can also drop an MD34 .m3 file onto the window or use Open M3 file.
+Keep referenced .dds files next to that model. Filenames are matched
+without regard to case. Choices remember the file path on this device.
+If you move the asset, reselect it. The original files are never modified.
+
+Kestrel demonstrates a visual swap. It inherits the chosen unit's
+movement, weapon, health and collision. There is no flight mode yet.
 
 COMMANDS
 

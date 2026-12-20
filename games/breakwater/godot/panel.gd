@@ -28,6 +28,12 @@ var map_poly=PackedVector2Array()
 
 func _ready():
     rules=game.rules
+    for p in game.island.coast: map_poly.append(on_map(p))
+    portraits_update()
+
+func portraits_update():
+    for child in get_children():
+        if child is SubViewport: child.queue_free()
     for k in [1,2]:
         # Render the actual in-game meshes once from a lower camera for the build cards.
         var view=SubViewport.new()
@@ -53,10 +59,9 @@ func _ready():
         sun.light_energy=.89
         var unit=game.Armor.new()
         view.add_child(unit)
-        unit.set_up([0,0,1,k,0,0,0,1,1])
+        unit.set_up([0,0,1,k,0,0,0,1,1],game.catalog)
         unit.rotation.y=-.08
         portraits[k]=view.get_texture()
-    for p in game.island.coast: map_poly.append(on_map(p))
 
 func at(p):
     for key in boxes:
@@ -153,6 +158,13 @@ func top():
     logo(Vector2(51,50))
     label("BREAKWATER",Vector2(86,48),25)
     label("Destroy the red core",Vector2(87,69),16,SUB,false)
+    card(Rect2(301,16,123,64))
+    var models=Rect2(301,16,123,64)
+    boxes["models"]=models
+    var hot=models.has_point(pos)
+    if hot: hint="Preview or change M3 models    F2"
+    label("Models",Vector2(316,54),19,CYAN if hot else WHITE)
+    keycap("F2",Vector2(400,48),hot)
     card(Rect2(438,16,490,64))
     for k in [1,2]:
         var left=k==1
@@ -438,6 +450,9 @@ func _draw():
     hint=""
     if m.is_empty(): return
     feedback()
+    if game.bay.opened:
+        game.bay.paint(self)
+        return
     top()
     minimap()
     selection()
