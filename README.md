@@ -2,6 +2,10 @@
 
 A standalone real-time strategy prototype in this OpenRealm fork. Command tanks and aircraft, contest the relay and destroy the red core. Godot 4.8 renders the island and handles input and audio. OpenRealm's native C code runs movement, routing, unit orders and combat. **No Warcraft III or other retail game files are required.**
 
+Click **Editor** or press **F3** to edit a skirmish. Paint terrain, add scenery, and place starting armies and objectives. **F5** tests the map. **F3** takes you back to the same draft. [Learn the World Editor](docs/games/breakwater/README.md#world-editor).
+
+![The World Editor showing the Twin Inlet starter map and terrain palette](docs/games/breakwater/editor.jpg)
+
 Press **3** to select your Kestrels and **W** to train more. Right-click to fly over rocks or focus fire on an enemy. Aircraft hover and defend while your tanks capture the relay.
 
 Press **F2** to customize a tank, aircraft or core with an M3 model and DDS textures. Preview animation clips and team colors, then apply to a unit type without recompiling.

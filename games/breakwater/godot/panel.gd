@@ -176,6 +176,13 @@ func top():
         box(Rect2(x,52,166*ratio,9),TEAM[k],3)
         for j in 9: draw_rect(Rect2(x+16.6*(j+1),52,1.7,9),PANEL)
     label(timer(m.tick),Vector2(683,57),24,WHITE,true,.5)
+    var edit=Rect2(940,16,82,64)
+    card(edit)
+    boxes.editor=edit
+    hot=edit.has_point(pos)
+    if hot: hint="Open the World Editor    F3"
+    label("Editor",Vector2(981,42),17,CYAN if hot else WHITE,true,.5)
+    keycap("F3",Vector2(981,62),hot)
     card(Rect2(1034,16,316,64))
     alloy(Vector2(1062,47),13)
     label(int(m.gold),Vector2(1082,55),23,GOLD)
@@ -200,9 +207,12 @@ func minimap():
     card(Rect2(16,626,231,124))
     boxes["map"]=MAP
     box(MAP,Color("115267"),6)
-    poly(map_poly,Color("73a186"))
-    for p in game.island.rocks:
-        draw_circle(on_map(Vector2(p.x,p.z)),p.y*4.32,Color("415d5c"))
+    if game.board:
+        draw_texture_rect(game.board.minimap,Rect2(on_map(Vector2(-22,-11)),Vector2(44,22)*4.32),false)
+    else:
+        poly(map_poly,Color("73a186"))
+        for p in game.island.rocks:
+            draw_circle(on_map(Vector2(p.x,p.z)),p.y*4.32,Color("415d5c"))
     for i in 7:
         var x=MAP.position.x+i*30
         line(Vector2(x,637),Vector2(x,739),Color("e5fbff18"),1)
@@ -219,8 +229,9 @@ func minimap():
         else:
             hexagon(p,9,INK)
             hexagon(p,7,TEAM[u.team])
-    diamond(MAP.get_center(),7,INK)
-    diamond(MAP.get_center(),5,TEAM[int(m.held)])
+    var objective=on_map(Vector2(game.objective.x,game.objective.z))
+    diamond(objective,7,INK)
+    diamond(objective,5,TEAM[int(m.held)])
     var size=Vector2(1,.77)*game.zoom*4.32
     var rect=Rect2(on_map(game.focus+Vector2(0,.82*game.zoom/game.FULL))-size*.5,size).intersection(MAP)
     if game.zoom<game.FULL: draw_rect(rect,WHITE,false,1.35)
@@ -353,13 +364,13 @@ func feedback():
             var width=REG.get_string_size(name,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x+20
             box(Rect2(p-Vector2(width*.5,33),Vector2(width,25)),PANEL,6)
             label(name,p-Vector2(0,15),14,WHITE,false,.5)
-    var cap=game.screen(Vector3(0,2.45,0))-Vector2(0,21)
+    var cap=game.screen(game.objective+Vector3(0,2.45,0))-Vector2(0,21)
     # Keep the tag clear of aircraft that cross the relay.
     for u in game.units.values():
         if not u.airborne: continue
         var plane=game.screen(u.position+Vector3.UP*.45)
         if absf(plane.x-cap.x)<76+32*scale_factor and absf(plane.y-cap.y)<14+39*scale_factor:
-            cap=game.screen(Vector3(0,0,3.85))+Vector2(0,17)
+            cap=game.screen(game.objective+Vector3(0,0,3.85))+Vector2(0,17)
             break
     var col=TEAM[int(m.held)]
     var title=["NEUTRAL","SECURED","HOSTILE"][int(m.held)]
@@ -441,8 +452,10 @@ func dialog():
         label("%s     /     %d units destroyed"%[timer(m.tick),int(m.kills)],Vector2(683,423),17,SUB,false,.5)
         option("restart","Play again    R",483,461,247,true)
         option("quit","Quit",744,461,137)
+        option("editor","World Editor    F3",483,554,398)
         return
-    card(Rect2(378,130,610,506))
+    card(Rect2(378,130,610,546))
+    option("editor","World Editor    F3",414,613,537)
     label("FIELD GUIDE" if game.show_help else "PAUSED",Vector2(414,184),30)
     label("Destroy the red core. Keep your blue core intact.",Vector2(415,220),20,CYAN,false)
     label("Hold the relay with tanks for %ds to earn %d → %d alloy/s."%[rules.capture*.1,rules.base,rules.base+rules.bonus],Vector2(415,250),18,WHITE,false)
@@ -469,6 +482,9 @@ func _draw():
     m=game.m
     pos=game.mouse
     hint=""
+    if game.editor.opened:
+        game.editor.panel.paint(self,game.editor)
+        return
     if m.is_empty(): return
     feedback()
     if game.bay.opened:

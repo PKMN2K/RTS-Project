@@ -21,6 +21,9 @@ static animation_t const anims[]={
     {.name="Death",.interval={3000,3600}}
 };
 static bwState_t match;
+static bwDesign_t design;
+static bool custom;
+static vec2_t relay;
 static int serial, waves;
 static bool transit[BZ_SLOTS]; /* Defend locally when a plain flight move ends. */
 static edict_t sc2_edicts[BZ_SLOTS], sc2_waypoints[BZ_SLOTS];
@@ -35,7 +38,7 @@ extern void SV_ClearWorld(void);
 extern void SV_LinkEntity(edict_t *);
 extern void SV_UnlinkEntity(edict_t *);
 extern uint32_t SV_AreaEdicts(box2_t const *,edict_t **,uint32_t,bool (*)(edict_t const *));
-extern void bw_island(bwState_t *state);
+extern void bw_island(bwState_t *state,bwDesign_t const *map);
 
 /* Use a small edict pool and the shared game scheduler in this host. */
 #include "games/starcraft-2/game/g_unit.h"
@@ -215,18 +218,29 @@ static void init_match(void) {
     sc2_edicts[0].client=&local;
     globals.num_edicts=1;
     gi.ClearWorld();
-    spawn(1,0,(vec2_t){-17.5f,0});
-    spawn(2,0,(vec2_t){17.5f,0});
-    bw_island(&match);
-    spawn(1,1,(vec2_t){-12.1f,-2.2f});
-    spawn(1,1,(vec2_t){-11.5f,0});
-    spawn(1,1,(vec2_t){-12.1f,2.2f});
-    spawn(1,2,(vec2_t){-14.1f,0});
-    spawn(2,1,(vec2_t){12,-1.5f});
-    spawn(2,1,(vec2_t){12,1.5f});
-    spawn(2,2,(vec2_t){14,0});
-    spawn(1,BW_KESTREL,(vec2_t){-14.1f,-2.25f});
-    spawn(2,BW_KESTREL,(vec2_t){14,-2.25f});
+    relay=(vec2_t){0};
+    if (custom) {
+        for (int i=0;i<design.used;i++) {
+            bwActor_t a=design.actors[i];
+            vec2_t p={a.x+.5f-BW_COLS/2,a.y+.5f-BW_ROWS/2};
+            if (i==0) relay=p;
+            else spawn(a.team,a.kind,p);
+            if (i==2) bw_island(&match,&design);
+        }
+    } else {
+        spawn(1,0,(vec2_t){-17.5f,0});
+        spawn(2,0,(vec2_t){17.5f,0});
+        bw_island(&match,NULL);
+        spawn(1,1,(vec2_t){-12.1f,-2.2f});
+        spawn(1,1,(vec2_t){-11.5f,0});
+        spawn(1,1,(vec2_t){-12.1f,2.2f});
+        spawn(1,2,(vec2_t){-14.1f,0});
+        spawn(2,1,(vec2_t){12,-1.5f});
+        spawn(2,1,(vec2_t){12,1.5f});
+        spawn(2,2,(vec2_t){14,0});
+        spawn(1,BW_KESTREL,(vec2_t){-14.1f,-2.25f});
+        spawn(2,BW_KESTREL,(vec2_t){14,-2.25f});
+    }
     /* The batteries and all starting vehicles defend their initial positions. */
     for (int i=1;i<globals.num_edicts;i++) send_order(i,&(bwInput_t){.op=BW_HOLD},(vec2_t){0});
 }
@@ -245,6 +259,26 @@ static void production(int kind) {
 
 /* Avoid coincident centers. The contact solver needs a direction to separate two units. */
 static vec2_t launch_point(int team,int kind) {
+    if (custom) {
+        /* Find a clear launch tile near the actual base. Never place ground reinforcements in water. */
+        vec2_t base=sc2_edicts[team].s.origin2,slot=base;
+        float best=1e9f;
+        bool air=plans[kind].altitude>0;
+        for (int y=1;y<BW_ROWS-1;y++) for (int x=1;x<BW_COLS-1;x++) {
+            vec2_t p={x+.5f-BW_COLS/2,y+.5f-BW_ROWS/2};
+            float d=Vector2_distance(&p,&base);
+            if (d<2.8f || d>=best || d>8.f) continue;
+            if (!air && !CM_PointIsPathableForRadius(&p,plans[kind].radius)) continue;
+            int i=1;
+            for (;i<globals.num_edicts;i++) {
+                edict_t *u=sc2_edicts+i;
+                if (u->move.flying!=air || !SC2_UnitAlive(&u->unit)) continue;
+                if (Vector2_distance(&p,&u->s.origin2)<u->unit.radius+plans[kind].radius) break;
+            }
+            if (i==globals.num_edicts) { best=d; slot=p; }
+        }
+        return slot;
+    }
     float sign=team==1 ? -1.f : 1.f, best=-100.f;
     vec2_t chosen={0};
     for (int col=0;col<4;col++) for (int row=0;row<5;row++) {
@@ -262,7 +296,9 @@ static vec2_t launch_point(int team,int kind) {
 }
 
 static int reinforce(int team,int kind) {
-    int id=spawn(team,kind,launch_point(team,kind));
+    vec2_t p=launch_point(team,kind);
+    if (custom && Vector2_distance(&p,&sc2_edicts[team].s.origin2)<1) return 0;
+    int id=spawn(team,kind,p);
     if (id) send_order(id,&(bwInput_t){.op=BW_HOLD},(vec2_t){0});
     return id;
 }
@@ -273,7 +309,8 @@ static void run_bot(void) {
     waves++;
     int size=MIN(6,2+waves/2);
     for (int i=0;i<size && match.count[2]<BZ_LIMIT;i++) reinforce(2,i%3==2 ? BW_KESTREL : i%3==1 ? BW_BREAKER : BW_SKIFF);
-    group_order(2,&(bwInput_t){.op=BW_ADVANCE,.mask=0x7ffffff8,.x=-1750});
+    vec2_t goal=sc2_edicts[1].s.origin2;
+    group_order(2,&(bwInput_t){.op=BW_ADVANCE,.mask=0x7ffffff8,.x=lroundf(goal.x*100),.y=lroundf(goal.y*100)});
     match.wave=BZ_INTERVAL;
 }
 
@@ -281,7 +318,7 @@ static void update_relay(void) {
     int sides=0;
     for (int i=3;i<globals.num_edicts;i++) {
         edict_t *u=sc2_edicts+i;
-        if (!u->move.flying && SC2_UnitAlive(&u->unit) && Vector2_len(&u->s.origin2)<=BZ_RADIUS) sides|=u->s.player;
+        if (!u->move.flying && SC2_UnitAlive(&u->unit) && Vector2_distance(&u->s.origin2,&relay)<=BZ_RADIUS) sides|=u->s.player;
     }
     if (sides==1 && match.power<BZ_CAPTURE) match.power++;
     if (sides==2 && match.power>-BZ_CAPTURE) match.power--;
@@ -322,7 +359,7 @@ static void separate_aircraft(void) {
 static void run_frame(void) {
     match.tick++;
     if (match.queued && --match.left==0) {
-        reinforce(1,match.queue[0]);
+        if (!reinforce(1,match.queue[0])) match.credits+=plans[match.queue[0]].cost;
         match.queued--;
         memmove(match.queue,match.queue+1,match.queued*sizeof(int));
         match.left=match.queued ? plans[match.queue[0]].ticks : 0;
@@ -338,7 +375,13 @@ void bw_shutdown(void) { CM_SetupPathMap(0,0,NULL); }
 bwState_t const *bw_dispatch(bwInput_t const *in) {
     match.result=BW_OK;
     for (int i=1;i<globals.num_edicts;i++) match.units[i].victim=0;
-    if (in->op==BW_RESET || !globals.edicts) {
+    if (in->op>=BW_BEGIN && in->op<=BW_PLACE) {
+        match.result=bw_edit(in);
+        return &match;
+    }
+    if (in->op==BW_PLAY && (match.result=bw_commit(&design))!=BW_OK) return &match;
+    if (in->op==BW_RESET || in->op==BW_PLAY || !globals.edicts) {
+        custom=in->op==BW_PLAY;
         gi=(struct game_import){.GetTime=clock_ms,.LinkEntity=SV_LinkEntity,.UnlinkEntity=SV_UnlinkEntity,
             .BoxEdicts=SV_AreaEdicts,.ClearWorld=SV_ClearWorld,.Write=confirm,.unicast=local_only};
         globals=(struct game_export){.edicts=sc2_edicts,.edict_size=sizeof(edict_t),.max_clients=1,.max_edicts=BZ_SLOTS,

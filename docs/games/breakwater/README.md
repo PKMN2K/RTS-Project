@@ -1,6 +1,6 @@
 # Breakwater
 
-Breakwater is a single-player 3D skirmish on one island. Take the center relay, build up a squad, and destroy the red core before its defenders overrun your base. The match begins on your first order. A win or loss opens the replay menu.
+Breakwater is a single-player 3D skirmish with a World Editor. Take the relay, build up a squad, and destroy the red core before its defenders overrun your base. The match begins on your first order. A win or loss opens the replay menu.
 
 ![Two blue Kestrels engage an enemy aircraft above a defended base](skirmish.jpg)
 
@@ -13,6 +13,43 @@ Extract the complete package and launch `Breakwater.exe` on Windows x64 or `./Br
 3. Press F to include reinforcements, then right-click the ground near the red core to engage along the way. Right-click an enemy directly to focus fire. The first counterattack starts at 30 seconds, then waves deploy every 24 seconds.
 
 Use left-click or a selection box to pick units. Shift toggles a clicked unit or adds a selection box. A and M arm attack-move and move commands. H orders units to hold. Zoom with the wheel, pan with the middle button or arrows, and reset with Home. The minimap accepts camera jumps and right-click orders. F1 opens the guide. See [all controls](../../../games/breakwater/PLAY.txt).
+
+## World Editor
+
+![Terrain palette and Twin Inlet in the editor](editor.jpg)
+
+Open **Editor** with **F3** or start directly with the included `World-Editor.cmd` (Windows) or `./World-Editor.sh` (Linux). For a source build, run `make -f games/breakwater/Makefile editor`. The equivalent launch argument after the program name is `-- --world-editor`.
+
+### Make a first map
+
+1. **Sample** opens Twin Inlet with two armies and bridged channels. **New** starts with a grass field, two cores, two Skiffs and a relay.
+2. Choose **Terrain** and paint a water channel. Pick Bridge and paint a crossing at least three cells wide to give vehicles room. Use **Pathing** to see solid cliffs and water. Grass, sand, road and bridge tiles are walkable.
+3. Choose **Units**, a team and a vehicle. **Mirror left and right** places an opposing copy as well. Shift-drag an existing piece to move it independently. A core or relay moves when placed again. The relay is neutral at the start.
+4. Choose **Scenery** to add palms, crystals, cargo or lights. These decorations do not affect routing.
+5. Press **F5** to replace the current skirmish with a fresh playtest. It uses the current draft without requiring a save. Press **F3** to return to your camera, edits and history. **Back to game** resumes the current match without applying further edits. **Island** resets the match to the original island and keeps the draft.
+6. Save a `.bwmap` and share that file. Try [the walkthrough map](../../../games/breakwater/examples/Twin-Inlet.bwmap) for an extra aircraft per side. Open it with **Open** or drag the file onto the game. Model Bay choices stay local and apply to each type when the map opens. Distribute any custom M3 and DDS assets separately.
+
+| Action | Controls |
+| --- | --- |
+| Terrain, units, scenery | 1, 2, 3 |
+| Paint a stroke or place an item | Left mouse |
+| Sample terrain or remove an item | Right mouse |
+| Move one piece | Shift-drag |
+| Connected fill, mirror | B, M |
+| Tile grid, blocked tiles | G, P |
+| Zoom, pan, fit | Wheel, middle-drag or arrows, Home |
+| Undo, redo | Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z |
+| New, open, save, save a copy | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S |
+
+Each stroke gets one undo step. The editor retains 64 steps and marks unsaved changes with an asterisk. Save unfinished drafts freely. Before testing, the editor checks for one core per team, a relay, valid team sizes and clearance. Cores and the relay require 5 × 5 walkable cells, tanks require 3 × 3, and aircraft can start over obstacles. Red outlines mark blocked cells under a piece. Test your crossings in a match, since the pathing overlay shows tile types and does not prove a route exists between bases. Extremely confined bases can run out of deployment space. In that case the game refunds the cost of an unplaceable reinforcement.
+
+### Map format and simulation
+
+- [map_data.gd](../../../games/breakwater/godot/map_data.gd) reads plain UTF-8 JSON up to 128 KiB. The file carries `format` equal to `Breakwater` and integer `version` 1. Terrain and decoration are each 22 strings of 44 digits. The top left cell is (0, 0). Tile (x, y) maps to (x − 21.5, y − 10.5) on the horizontal plane.
+- Terrain IDs 0–5 are water, grass, sand, road, cliff and bridge. Decoration IDs 0–4 are empty, palm, crystal, cargo and lamp. Each `units` row contains [kind, team, x, y]. Kinds 0–4 are core, Skiff, Breaker, Kestrel and relay. Team 0 belongs to the relay, team 1 is blue, team 2 is red. Files contain no executable scripts or asset paths. New files are staged beside the destination before renaming.
+- [world_editor.gd](../../../games/breakwater/godot/world_editor.gd) owns editing and history. [editor_panel.gd](../../../games/breakwater/godot/editor_panel.gd) draws the tool palettes. [map_board.gd](../../../games/breakwater/godot/map_board.gd) builds the same six-cell terrain chunks in the editor and test match.
+- The local bridge appends operations 9–12. BEGIN clears a pending draft. PAINT submits a horizontal run using selection as length, target as tile, and x and z as the first column and row. PLACE uses selection as team and target as kind. PLAY validates and starts the draft. [scenario.c](../../../games/breakwater/game/scenario.c) rejects malformed runs, duplicate objectives, overlaps and invalid placements before replacing a match. Edited terrain feeds the original routing grid. Orders, deployment and capture use the placed objectives. The network protocol and engine save files are unchanged.
+- The [editor input tests](../../../games/breakwater/tests/world.gd) cover painting, history, file validation, mirrored editing, moving units, applying the draft and reopening it. The native suite tests a blocked water channel, cliffs, a bridge crossing, aircraft, custom deployment, capture and isolation from failed imports.
 
 ## Command aircraft
 
@@ -57,7 +94,7 @@ On a clean Linux checkout the 4.8 headless editor could abort at shutdown when d
 ```sh
 # Native simulation on Linux without the editor
 make -f games/breakwater/Makefile test
-# Native match, Godot match and viewport controls on Linux
+# Native match, Godot match, viewport controls, models and editor on Linux
 make -f games/breakwater/Makefile check
 # Existing engine integration tests with the full OpenRealm build dependencies
 make test-sc2 test-sc2-engine opensc2
@@ -102,4 +139,4 @@ Rebuild the native library after tuning rules. The initial map response supplies
 
 `RESET` initializes state. `MAP` returns shore points, rock circles and rules. `TRAIN` uses target 1 for a Skiff, 2 for a Breaker or 3 for a Kestrel. Result 5 means no selected weapon can hit the target. `MOVE` and `ADVANCE` use coordinates, `TARGET` uses an enemy slot, `HOLD` uses the mask and `CANCEL` removes the last queued item. Only `STEP` advances time. A snapshot unit row contains slot, spawn serial, team, kind, x, z, angle in milliradians, health, maximum health, moving flag, last victim slot and altitude in hundredths of a world unit. Altitude is appended at index 11. A new serial means the slot was reused. Zero health removes the visual unit. Victim 0 means no shot this tick. Team 0 is neutral, 1 blue and 2 red. `winner` stays 0 while playing.
 
-The prototype supports one local player and a wave opponent. It has one island, two ground classes, one aircraft class and one capture point. There is no multiplayer, save system, campaign, construction mode or map editor in this target.
+The prototype supports one local player and a wave opponent, the original island and editable 44 × 22 maps. Each scenario has two ground classes, one aircraft class and one capture point. Map files save initial layouts. Multiplayer, saved match progress, campaign links, custom triggers and construction are outside this version.

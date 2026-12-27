@@ -7,7 +7,8 @@
 #define BZ_QUEUE 5 // production slots
 #define BZ_COAST 64 // polygon samples defining the play surface
 #define BZ_ROCKS 4 // impassable ridges
-enum { BW_RESET, BW_STEP, BW_TRAIN, BW_MOVE, BW_ADVANCE, BW_TARGET, BW_HOLD, BW_CANCEL, BW_MAP };
+enum { BW_RESET, BW_STEP, BW_TRAIN, BW_MOVE, BW_ADVANCE, BW_TARGET, BW_HOLD, BW_CANCEL, BW_MAP,
+       BW_BEGIN, BW_PAINT, BW_PLACE, BW_PLAY };
 enum { BW_OK, BW_CREDIT, BW_CAP, BW_FULL, BW_INVALID, BW_NO_WEAPON };
 
 /* Ground-plane coordinates in hundredths of a world unit, mask indexes edicts. */

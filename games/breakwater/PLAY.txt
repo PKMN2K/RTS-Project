@@ -7,6 +7,36 @@ library together with the models folder. Launch Breakwater.exe on Windows or run
 run chmod +x Breakwater first. An OpenGL 3.3-capable GPU is recommended.
 No installed game, game data, network connection or editor is required.
 
+WORLD EDITOR
+
+Launch World-Editor.cmd on Windows or ./World-Editor.sh on Linux.
+F3 also opens the editor from the game. You can always click Editor.
+Try painting water across part of Twin Inlet, then bridge the gap.
+Click Playtest or press F5. Press F3 to keep editing the same draft.
+
+New starts with grass and two bases. Sample restores Twin Inlet.
+1 / 2 / 3                Terrain / Units / Scenery
+Drag                     Paint the selected brush or decoration
+Right-click              Sample terrain, remove a unit or erase scenery
+Shift + drag             Move an existing unit, core or relay
+B / M                    Toggle connected fill / left-right mirroring
+G / P                    Toggle grid / highlight blocked ground
+Wheel / middle drag      Zoom under pointer / pan. Home fits the map
+Ctrl + Z / Ctrl + Y      Undo / redo a complete stroke
+Ctrl + S / Ctrl + Shift + S    Save / Save as
+Ctrl + O / Ctrl + N      Open / new map
+
+Save a .bwmap and share it with another player. Drag that file onto
+the game to open it. Save As lets you keep variations. Model choices
+are local. Share your custom M3 and DDS files separately.
+Water and cliffs stop tanks. Bridges, roads, grass and sand are passable.
+Scenery is decorative. Leave a 5 by 5 patch of passable ground around
+each core and the relay, and 3 by 3 around tanks. A Kestrel may start
+over water. A test replaces the live skirmish. Back to game resumes it
+without applying edits. Island starts the original skirmish.
+
+ISLAND SKIRMISH
+
 Your four tanks and one Kestrel start selected. The clock starts with your first
 order. Right-click the gold relay in the middle. Defend it for four seconds
 to boost your alloy income from 4 to 10 per second. Queue another tank,

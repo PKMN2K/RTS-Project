@@ -3,7 +3,7 @@ BW := games/breakwater
 ENGINE := games/starcraft-2/game
 INCLUDES := -I. -Ishared -Ishared/types -I$(BW)/game -Igames/starcraft-2 -Ibuild/breakwater
 BASE := $(INCLUDES) -std=gnu11 -Wall -Wno-unused-function -fno-strict-aliasing -O2
-CFILES := $(BW)/game/battle.c $(BW)/game/snapshot.c $(BW)/game/island.c server/sv_world.c shared/source/vector2.c shared/source/vector3.c \
+CFILES := $(BW)/game/battle.c $(BW)/game/scenario.c $(BW)/game/snapshot.c $(BW)/game/island.c server/sv_world.c shared/source/vector2.c shared/source/vector3.c \
           $(ENGINE)/skills/s_attack.c $(ENGINE)/skills/s_orders.c
 GODOT ?= godot
 WINCC ?= x86_64-w64-mingw32-gcc
@@ -28,10 +28,14 @@ test:
 	build/breakwater/skirmish
 
 # Linux developer shortcuts. Import first so Godot discovers the extension and fonts.
-.PHONY: play check
+.PHONY: play editor check
 play: linux
 	$(GODOT) --headless --path $(BW)/godot --import
 	$(GODOT) --path $(BW)/godot
+
+editor: linux
+	$(GODOT) --headless --path $(BW)/godot --import
+	$(GODOT) --path $(BW)/godot -- --world-editor
 
 check: linux test
 	$(GODOT) --headless --path $(BW)/godot --import
@@ -41,7 +45,9 @@ check: linux test
 	grep 'BREAKWATER PASS' build/breakwater/controls.log
 	$(GODOT) --headless --path $(BW)/godot --quit-after 90 --script ../tests/models.gd > build/breakwater/models.log 2>&1
 	grep 'BREAKWATER PASS' build/breakwater/models.log
-	! grep -E 'SCRIPT ERROR|^ERROR:' build/breakwater/match.log build/breakwater/controls.log build/breakwater/models.log
+	$(GODOT) --headless --path $(BW)/godot --quit-after 60 --script ../tests/world.gd > build/breakwater/world.log 2>&1
+	grep 'BREAKWATER PASS' build/breakwater/world.log
+	! grep -E 'SCRIPT ERROR|^ERROR:' build/breakwater/match.log build/breakwater/controls.log build/breakwater/models.log build/breakwater/world.log
 
 # Keep model sources loose in exports. A mapper can edit them without a PCK rebuild.
 .PHONY: export-linux export-windows
@@ -50,8 +56,11 @@ export-linux: linux
 	$(GODOT) --headless --path $(BW)/godot --import
 	$(GODOT) --headless --path $(BW)/godot --export-release Linux "$(CURDIR)/build/breakwater/linux/Breakwater"
 	cp -R $(BW)/models build/breakwater/linux/
+	cp $(BW)/World-Editor.sh $(BW)/examples/Twin-Inlet.bwmap build/breakwater/linux/
+	chmod +x build/breakwater/linux/World-Editor.sh
 export-windows: windows
 	mkdir -p build/breakwater/windows
 	$(GODOT) --headless --path $(BW)/godot --import
 	$(GODOT) --headless --path $(BW)/godot --export-release Windows "$(CURDIR)/build/breakwater/windows/Breakwater.exe"
 	cp -R $(BW)/models build/breakwater/windows/
+	cp $(BW)/World-Editor.cmd $(BW)/examples/Twin-Inlet.bwmap build/breakwater/windows/

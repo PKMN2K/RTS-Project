@@ -133,7 +133,9 @@ func _process(dt):
     game.hud.queue_redraw()
 
 func dropped(files):
-    if game.m.winner: return
+    if game.m.winner or game.editor.opened: return
+    for path in files:
+        if path.get_extension().to_lower()=="bwmap": return
     open()
     for filename in files:
         if filename.get_extension().to_lower()=="m3":

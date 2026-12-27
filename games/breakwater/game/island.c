@@ -1,6 +1,6 @@
 /* The shared pathfinder compiles in the game module with that game's edict and terrain policies. */
 #include "games/starcraft-2/game/g_sc2_local.h"
-#include "battle.h"
+#include "rules.h"
 #include <stdlib.h>
 
 #define BZ_WIDTH 50 // playfield columns with a one-cell ocean rim
@@ -38,7 +38,7 @@ static bool on_land(bwState_t const *s, float x, float y) {
     return in;
 }
 
-void bw_island(bwState_t *s) {
+void bw_island(bwState_t *s,bwDesign_t const *map) {
     uint8_t cells[BZ_WIDTH*BZ_DEPTH];
     bwPoint_t rocks[BZ_ROCKS]={{-5.5f,-4,1.78f},{5.5f,4,1.78f},{-10,7,1.35f},{10,-7,1.35f}};
     memcpy(s->rocks,rocks,sizeof(rocks));
@@ -49,7 +49,12 @@ void bw_island(bwState_t *s) {
                                 10.65f*copysignf(powf(fabsf(y),.73f),y)*d,0};
     }
     for (int y=0;y<BZ_DEPTH;y++) for (int x=0;x<BZ_WIDTH;x++) {
-        bool land=on_land(s,x+.5f-BZ_WIDTH/2,y+.5f-BZ_DEPTH/2);
+        bool land;
+        if (map) {
+            int col=x-(BZ_WIDTH-BW_COLS)/2,row=y-(BZ_DEPTH-BW_ROWS)/2;
+            int t=col<0 || col>=BW_COLS || row<0 || row>=BW_ROWS ? 0 : map->tiles[row][col];
+            land=t>0 && t!=4;
+        } else land=on_land(s,x+.5f-BZ_WIDTH/2,y+.5f-BZ_DEPTH/2);
         cells[x+y*BZ_WIDTH]=land ? 0 : CM_PATHING_UNWALKABLE;
     }
     CM_SetupPathMap(BZ_WIDTH,BZ_DEPTH,cells);

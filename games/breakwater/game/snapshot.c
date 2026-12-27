@@ -27,6 +27,10 @@ char const *bw_snapshot(int const a[5]) {
     bwInput_t in={a[0],a[1],a[2],a[3],a[4]};
     bwState_t const *s=bw_dispatch(&in);
     used=0;
+    if (in.op>=BW_BEGIN && in.op<=BW_PLACE) {
+        emit("{\"result\":%d}",s->result);
+        return json;
+    }
     if (in.op==BW_MAP) {
         emit("{\"rules\":{\"limit\":%d,\"slots\":%d,\"capture\":%d,\"radius\":%d,",BZ_LIMIT,BZ_QUEUE,BZ_CAPTURE,cm(BZ_RADIUS));
         emit("\"first\":%d,\"interval\":%d,\"base\":%d,\"bonus\":%d,",BZ_FIRST_WAVE,BZ_INTERVAL,BZ_BASE_ALLOY,BZ_BONUS_ALLOY);

@@ -1,4 +1,6 @@
 extends Node3D
+const MapData=preload("res://map_data.gd")
+const Board=preload("res://map_board.gd")
 const Isle=preload("res://island.gd")
 const Armor=preload("res://armor.gd")
 const PanelLayer=preload("res://panel.gd")
@@ -10,6 +12,10 @@ var catalog=preload("res://catalog.gd").new()
 var bay=preload("res://model_bay.gd").new()
 var cam=Camera3D.new()
 var island=Isle.new()
+var editor=preload("res://world_editor.gd").new()
+var active_map={}
+var board
+var objective=Vector3.ZERO
 var hud=PanelLayer.new()
 var audio=Sounds.new()
 var units={}
@@ -65,12 +71,45 @@ func _ready():
     hud.mouse_filter=Control.MOUSE_FILTER_IGNORE
     add_child(bay)
     bay.connect_to(self)
+    add_child(editor)
+    editor.connect_to(self)
+    if "--world-editor" in OS.get_cmdline_user_args(): editor.open()
     if catalog.warnings:
         push_warning(str(catalog.warnings))
         announce("Model restored. Open Models for details.")
     if "--smoke" in OS.get_cmdline_user_args(): call_deferred("smoke")
 
-func restart():
+func show_field(enabled):
+    for part in island.get_children():
+        if part is MeshInstance3D: part.visible=enabled and not active_map
+    if board: board.visible=enabled
+    for u in units.values(): u.visible=enabled
+
+# Launch before replacing the display so a rejected draft leaves the old match playable.
+func test_map(d):
+    var initial=MapData.launch(d)
+    if not initial: return false
+    active_map=d.duplicate(true)
+    objective=MapData.relay(d)
+    if board: board.free()
+    board=Board.new()
+    add_child(board)
+    board.repaint(d)
+    restart(initial)
+    show_field(true)
+    return true
+
+func stock_match():
+    active_map={}
+    objective=Vector3.ZERO
+    if board:
+        board.free()
+        board=null
+    restart()
+    show_field(true)
+
+func restart(initial={}):
+    if active_map and not initial: initial=MapData.launch(active_map)
     for u in units.values(): u.queue_free()
     units.clear()
     effects.clear()
@@ -89,7 +128,7 @@ func restart():
     zoom=FULL
     focus=Vector2.ZERO
     camera_update()
-    sync(RESET)
+    sync(RESET,0,Vector2.ZERO,initial)
     select_all(false)
 
 func camera_update():
@@ -129,11 +168,11 @@ func player(id):
 func effect(p,kind,team,dest=Vector3.ZERO):
     effects.append([p,kind,team,0.,dest])
 
-func sync(op,target=0,point=Vector2.ZERO):
+func sync(op,target=0,point=Vector2.ZERO,initial={}):
     var x=roundi(point.x*100)
     var z=roundi(point.y*100)
     var before=m
-    m=JSON.parse_string(BreakwaterSim.dispatch(op,mask(),target,x,z))
+    m=initial if initial else JSON.parse_string(BreakwaterSim.dispatch(op,mask(),target,x,z))
     if op!=RESET and op!=STEP:
         if m.result!=0:
             announce(["","Insufficient alloy","Unit cap reached","Queue full","No valid target","Breakers cannot target aircraft"][int(m.result)])
@@ -213,6 +252,7 @@ func order(p,enemy=0):
 
 func action(name):
     match name:
+        "editor": editor.open()
         "models": bay.open()
         "pause":
             pause=not pause
@@ -229,7 +269,7 @@ func action(name):
             audio.mute=not audio.mute
             if not audio.mute: audio.play("select")
         "restart": restart()
-        "quit": get_tree().quit()
+        "quit": editor.request_quit()
         "resume":
             pause=false
             show_help=false
@@ -268,8 +308,14 @@ func select_area(p,shift):
     if picked: audio.play("select")
 
 func _unhandled_input(e):
+    if editor.opened:
+        editor.handle(e)
+        return
     if bay.opened:
         bay.handle(e)
+        return
+    if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F3:
+        editor.open()
         return
     if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F2:
         bay.open()
@@ -348,10 +394,15 @@ func past_mouse(e):
     return e.position-e.relative
 
 func _process(dt):
+    if editor.opened:
+        editor.tick(dt)
+        hud.queue_redraw()
+        return
     if not pause:
         elapsed+=dt
         message_left-=dt
-        island.animate(elapsed,int(m.held))
+        if board: board.animate(elapsed,int(m.held))
+        else: island.animate(elapsed,int(m.held))
         if active and not m.winner:
             phase+=minf(dt,.25)
             while phase>=.1 and not m.winner:

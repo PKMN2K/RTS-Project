@@ -71,7 +71,58 @@ static void flight(void) {
     puts("Flight tests passed");
 }
 
+/* Feed the same row runs and placements as the editor. A bad draft must leave the battle alive. */
+static void stage(int crossing) {
+    order(BW_BEGIN,0,0);
+    for (int y=0;y<22;y++) {
+        bw_dispatch(&(bwInput_t){BW_PAINT,44,1,0,y});
+        bw_dispatch(&(bwInput_t){BW_PAINT,3,crossing,20,y});
+    }
+    bw_dispatch(&(bwInput_t){BW_PLACE,2,0,37,14});
+    bw_dispatch(&(bwInput_t){BW_PLACE,1,0,5,6});
+    bw_dispatch(&(bwInput_t){BW_PLACE,0,4,28,7});
+    bw_dispatch(&(bwInput_t){BW_PLACE,1,1,13,7});
+    bw_dispatch(&(bwInput_t){BW_PLACE,1,3,13,10});
+}
+
+static void editor(void) {
+    bwState_t const *s=order(BW_RESET,0,0);
+    step(7);
+    order(BW_BEGIN,0,0);
+    assert(bw_dispatch(&(bwInput_t){BW_PAINT,45,1,0,0})->result==BW_INVALID);
+    assert(bw_dispatch(&(bwInput_t){BW_PLACE,4,9,0,0})->result==BW_INVALID);
+    assert(order(BW_PLAY,0,0)->result==BW_INVALID && s->tick==7 && s->count[1]==5);
+    stage(0);
+    assert(order(BW_PLAY,0,0)->result==0 && !s->tick && s->count[1]==2 && !s->count[2]);
+    assert(s->units[1].x==-16.5f && s->units[2].y==3.5f);
+    bw_dispatch(&(bwInput_t){BW_MOVE,(1<<3)|(1<<4),0,650,-350});
+    step(90);
+    assert(s->units[3].x<0 && s->units[4].x>5 && !s->held);
+    stage(4);
+    order(BW_PLAY,0,0);
+    bw_dispatch(&(bwInput_t){BW_MOVE,1<<3,0,650,-350});
+    step(60);
+    assert(s->units[3].x<0);
+    stage(5);
+    order(BW_PLAY,0,0);
+    order(BW_TRAIN,0,1);
+    bw_dispatch(&(bwInput_t){BW_MOVE,1<<3,0,650,-350});
+    step(90);
+    assert(s->units[3].x>5 && s->held==1 && s->count[1]==3);
+    assert(hypotf(s->units[5].x+16.5f,s->units[5].y+4.5f)<6);
+    stage(1);
+    assert(bw_dispatch(&(bwInput_t){BW_PLACE,1,0,6,6})->result==BW_INVALID);
+    assert(order(BW_PLAY,0,0)->result==BW_INVALID && s->held==1);
+    stage(1);
+    bw_dispatch(&(bwInput_t){BW_PAINT,1,4,5,6});
+    assert(order(BW_PLAY,0,0)->result==BW_INVALID);
+    order(BW_RESET,0,0);
+    assert(s->units[1].x==-17.5f && s->count[1]==5);
+    puts("Editor map tests passed");
+}
+
 int main(void) {
+    editor();
     flight();
     bwState_t const *s=order(BW_RESET,0,0);
     assert(s->count[1]==5 && s->count[2]==4 && s->credits==160);
