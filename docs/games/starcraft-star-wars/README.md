@@ -12,7 +12,20 @@ Verify the downloaded archive against the corresponding row of `SHA256SUMS`. For
 
 Import the model and textures together with their original paths. The unit model lives at `Assets/Units/AWing/AWing_TCW.m3` within the extracted game archive. All seven texture references resolve under `Assets/Textures/`. Match the actor scale of the T-65 v2. The airframe measures 0.948725 game units along Y, or 51.49% of the T-65's length.
 
-The model has 2,440 triangles, 58 bones, 13 sockets and 28 sequences at 30 fps. It faces negative Y, with Z up. Wings remain fixed. Use `Spell Start` → `Walk Alternate` → `Spell End` → `Walk` for boost and recovery with shields off. Add `Superior` to each name for persistent shields. Use `Spell` for a temporary field. `Attack` alternates between the two cannon sockets. `Spell Attack` flashes the ventral launcher on frame 7. The game archive includes full frame timings.
+The v2 model has 2,362 triangles, 53 bones, 12 sockets and 17 sequences at 30 fps. It faces negative Y with Z up. Remove the previous ventral weapon and any actor references to the old combined shield and boost clips.
+
+| State | Normal | Shields up | High burn |
+| --- | --- | --- | --- |
+| Hover | `Stand` | `Stand Superior` | `Stand Alternate` |
+| Flight | `Walk` | `Walk Superior` | `Walk Alternate` |
+| Stationary burst | `Attack` | `Attack Superior` | Locked |
+| Moving fire | `Walk Attack` | `Walk Attack Superior` | Locked |
+| Deflector | `Spell` | `Spell Superior` | Locked |
+| Breakup | `Death` | `Death Superior` | `Death Alternate` |
+
+Preserve the frame when switching between flight and moving fire. Both clips have a four-second loop. Alternate the right and left cannon sockets on frames 4, 9, 14 and 19 of each 30-frame volley. The game archive lists every firing frame.
+
+When high burn starts, drop the shield and stop firing. Play `Spell Start` once, loop `Walk Alternate` or `Stand Alternate`, then play `Spell End` once. Resume unshielded flight or hover. Keep both weapons and shields disabled in the game data through the entire boost and cutoff. The M3 supplies the animation choices. The viewer enforces the same restrictions.
 
 Set movement speed, damage, projectiles, shield strength and sound in the game data. The project stores assets independently of any running game or map. Blender M3 round-trip checks cover the exported geometry, animation samples and loop boundaries. In-game playback still requires a separate test.
 

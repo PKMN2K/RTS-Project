@@ -2,17 +2,17 @@
 
 This project keeps the game export in [Assets](Assets/) and the editable work and previews in [WIP-Assets](WIP-Assets/). The archives are independent. Download the one you need and extract it locally with a ZIP reader that supports AES-256. The project password is shared separately.
 
-## RZ-1 A-wing
+## RZ-1 A-wing v2
 
 | Download | Contents |
 | --- | --- |
 | [Game model](Assets/AWing-SC2.zip) | The M3, all seven DDS maps and the actor setup guide |
-| [360° video](WIP-Assets/AWing-360-Video.zip) | A complete orbit for each of 12 passes covering 28 clips in 90.8 seconds |
+| [360° video](WIP-Assets/AWing-360-Video.zip) | A complete orbit for each of 10 passes covering 17 clips in 74 seconds |
 | [Interactive viewer](WIP-Assets/AWing-360-Viewer.zip) | A self-contained HTML viewer with orbit, zoom, shield and boost controls |
 | [Blender source](WIP-Assets/AWing-Blender.zip) | Editable rig, packed maps, action menu and M3 export helper |
-| [Preview set](WIP-Assets/AWing-Previews.zip) | Flight reel, front and rear views, deflector, high burn and the X-wing scale comparison |
+| [Preview set](WIP-Assets/AWing-Previews.zip) | Fixed-camera flight tests, moving fire, high burn, underside and the X-wing scale comparison |
 
-Extract the viewer before opening it in a modern WebGL 2 browser. Pause to hold a pose while the camera orbits. Drag to set the angle or use the top, rear, side and underside buttons. Choose Flight and enable High burn with Shields off for unshielded boost.
+Extract the viewer before opening it in a modern WebGL 2 browser. Pause to hold a pose while the camera orbits. Drag to set the angle or use the top, rear, side and underside buttons. Choose **Moving fire** to watch the wing cannons alternate during flight. **Shields** keeps the field up during normal flight or firing. **High burn** drops the field and stops both cannon attacks. Turn it off to enable those controls again.
 
 See the [asset guide](../docs/games/starcraft-star-wars/README.md) for installation, clip selection and archive verification. [SHA256SUMS](SHA256SUMS) lists the hashes of the encrypted downloads.
 
