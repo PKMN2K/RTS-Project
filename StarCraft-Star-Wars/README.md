@@ -19,3 +19,10 @@ See the [asset guide](../docs/games/starcraft-star-wars/README.md) for installat
 ## Luke Skywalker V3.6
 
 [Download the complete work in progress](WIP-Assets/Luke-v3.6/). This encrypted ZIP comes in six parts. Save them together, then open the first part in 7-Zip. The package includes the editable unit and portrait, both M3 exports, 16 textures, export tools, upgrade options and the full animation comparison.
+
+Download the 360° videos separately. Each password-protected ZIP contains one MP4.
+
+| Video | Duration | Animations |
+| --- | --- | --- |
+| [Combat model](WIP-Assets/Luke-v3.6/Luke-Combat-360-v3.6.zip) | 1:05 | 11 clips including Defend and Spell Channel |
+| [Animated portrait](WIP-Assets/Luke-v3.6/Luke-Portrait-360-v3.6.zip) | 0:23 | Four Stand and Talk clips |
