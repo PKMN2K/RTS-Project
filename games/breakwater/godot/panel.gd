@@ -177,7 +177,7 @@ func top():
     card(Rect2(16,16,271,68))
     logo(Vector2(51,50))
     label("BREAKWATER",Vector2(86,48),25)
-    label("Destroy the red core",Vector2(87,69),16,SUB,false)
+    label("Mission    •    F8 review" if m.goal else "Destroy the red core",Vector2(87,69),16,SUB,false)
     card(Rect2(301,16,123,64))
     var models=Rect2(301,16,123,64)
     boxes["models"]=models
@@ -469,7 +469,7 @@ func buttons():
         text="Choose a move destination    •    Esc to cancel" if game.mode==game.MOVE else "Choose an attack destination    •    Esc to cancel"
     elif game.message_left>0: text=game.messages
     elif not game.active: text="Right-click to advance   •   Capture with ground units"
-    elif not m.winner: text="Next wave   "+timer(m.wave+9)
+    elif not m.winner and m.wave: text="Next wave   "+timer(m.wave+9)
     if hint: text=hint
     if text:
         var w=REG.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+36
@@ -492,7 +492,8 @@ func dialog():
         card(Rect2(450,226,466,316))
         logo(Vector2(683,274))
         label("VICTORY" if win else "DEFEAT",Vector2(683,351),44,CYAN if win else RED,true,.5)
-        label("Enemy core destroyed" if win else "Your core was destroyed",Vector2(683,387),22,WHITE,false,.5)
+        var ending=game.mission_text(m.ending) if m.ending else "Enemy core destroyed" if win else "Your core was destroyed"
+        label(short(ending,434,20),Vector2(683,387),20,WHITE,false,.5)
         label("%s     /     %d units destroyed"%[timer(m.tick),int(m.kills)],Vector2(683,423),17,SUB,false,.5)
         option("restart","Play again    R",483,461,247,true)
         option("quit","Quit",744,461,137)
@@ -501,9 +502,9 @@ func dialog():
     card(Rect2(378,130,610,546))
     option("editor","World Editor    F3",414,613,537)
     label("FIELD GUIDE" if game.show_help else "PAUSED",Vector2(414,184),30)
-    label("Destroy the red core. Keep your blue core intact.",Vector2(415,220),20,CYAN,false)
+    label(short(game.mission_text(m.goal),534,20) if m.goal else "Destroy the red core. Keep your blue core intact.",Vector2(415,220),20,CYAN,false)
     label("Hold the relay with tanks for %ds to earn %d → %d alloy/s."%[rules.capture*.1,rules.base,rules.base+rules.bonus],Vector2(415,250),18,WHITE,false)
-    label("Enemy waves advance every %ds after the first %ds."%[rules.interval*.1,rules.first*.1],Vector2(415,276),18,WHITE,false)
+    label("Enemy waves advance every %ds after the first %ds."%[rules.interval*.1,rules.first*.1] if m.wave else "Automatic enemy waves are disabled for this mission.",Vector2(415,276),18,WHITE,false)
     line(Vector2(416,300),Vector2(950,300),BORDER)
     var rows=[
         ["Click or drag   /   Shift","Select vehicles   /   Add or remove"],
@@ -522,6 +523,23 @@ func dialog():
     option("restart","Restart    R",661,553,166)
     option("quit","Quit",839,553,112)
 
+func mission():
+    var y=94
+    if m.goal:
+        var text=game.mission_text(m.goal)
+        var width=clampf(BOLD.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,19).x+156,368,1000)
+        var x=683-width*.5
+        box(Rect2(x,y,width,41),PANEL,8,BORDER)
+        label("COMPLETE" if m.done else "OBJECTIVE",Vector2(x+17,y+26),15,CYAN if m.done else Color("ffcb79"))
+        line(Vector2(x+110,y+9),Vector2(x+110,y+32),BORDER)
+        label(short(text,width-145,19),Vector2(x+126,y+27),19,WHITE)
+        y+=47
+    if game.briefing():
+        var text=game.briefing()
+        var width=clampf(REG.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+40,244,998)
+        box(Rect2(683-width*.5,y,width,34),PANEL,8,BORDER)
+        label(short(text,width-25,18),Vector2(683,y+23),18,CYAN,false,.5)
+
 func _draw():
     boxes.clear()
     surfaces.clear()
@@ -529,7 +547,7 @@ func _draw():
     pos=game.mouse
     hint=""
     if game.editor.opened:
-        if game.editor.objects.visible: return
+        if game.editor.objects.visible or game.editor.triggers.visible: return
         game.editor.panel.paint(self,game.editor)
         return
     if m.is_empty(): return
@@ -540,6 +558,7 @@ func _draw():
     # Keep the targeting rings behind the entire command bar, including the caster card.
     cast_hint=Combat.target(self) if game.mode==game.Gear.CAST else ""
     top()
+    mission()
     minimap()
     selection()
     production()

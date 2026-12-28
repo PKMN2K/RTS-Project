@@ -67,6 +67,7 @@ int bw_edit(bwInput_t const *in) {
     }
     int x=in->x,y=in->y,t=in->mask,k=in->target;
     if (draft.bad || !draft.used) return reject();
+    if (in->op>=BW_RULE && in->op<=BW_MISSION) return bw_add_term(&draft,in) ? BW_OK : reject();
     if (in->op==BW_DEFINE) {
         if (t<0 || t>=BW_KINDS || k<0 || k>=BW_STANDARD || k==BW_RELAY) return reject();
         if (t<BW_STANDARD && t!=k) return reject();
@@ -147,7 +148,7 @@ static int valid_types(void) {
 
 /* Require clear starting footprints, even when the caller bypasses the editor UI. */
 int bw_commit(bwDesign_t *design) {
-    if (draft.bad || !valid_types() || !draft.present[0] || !draft.present[1] || !draft.present[2]) return BW_INVALID;
+    if (draft.bad || !valid_types() || !bw_valid_rules(&draft) || !draft.present[0] || !draft.present[1] || !draft.present[2]) return BW_INVALID;
     for (int i=0;i<draft.used;i++) {
         bwActor_t a=draft.actors[i];
         blueprint_t const *p=draft.types+a.kind;

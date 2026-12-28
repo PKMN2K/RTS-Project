@@ -142,6 +142,7 @@ func leave_for_quit():
 func apply_changes(placing):
     get_viewport().gui_release_focus()
     var err=Obj.problem(types,book)
+    if not err: err=ed.Map.Triggers.problem(types,ed.doc.triggers,ed.doc.waves)
     if err:
         report(err,Red)
         return false
@@ -161,6 +162,8 @@ func _input(event):
             KEY_F5: play()
             KEY_F6: armory.begin()
             KEY_F7: manager.begin()
+            KEY_F8:
+                if apply_changes(false): ed.act("triggers")
             KEY_C,KEY_V:
                 if not (event.ctrl_pressed or event.meta_pressed) or get_viewport().gui_get_focus_owner() is LineEdit: return
                 if event.keycode==KEY_C: copy_type()
@@ -293,6 +296,10 @@ func insert(src):
 
 func remove_type():
     if selected<Obj.FIRST: return
+    var rule=ed.Map.Triggers.references(ed.doc.triggers,selected)
+    if rule:
+        report("Remove the reference in trigger “"+rule+"” first.",Red)
+        return
     for u in ed.doc.units:
         if u[0]==selected:
             report("Remove all copies from the map before deleting this type.",Red)

@@ -22,6 +22,7 @@ var prop=1
 var kind=1
 var palette_page=0
 var objects
+var triggers
 var options=[]
 const Obj=Map.Obj
 var team=1
@@ -54,6 +55,9 @@ func connect_to(g):
     objects=preload("res://object_editor.gd").new()
     game.hud.add_child(objects)
     objects.link(self)
+    triggers=preload("res://trigger_editor.gd").new()
+    game.hud.add_child(triggers)
+    triggers.link(self)
     get_tree().auto_accept_quit=false
     get_window().files_dropped.connect(dropped)
 
@@ -62,6 +66,7 @@ func _notification(what):
         request_quit()
 
 func request_quit():
+    if triggers.visible and not triggers.apply_changes(): return
     if objects.visible and not objects.leave_for_quit(): return
     if not dirty():
         get_tree().quit()
@@ -108,11 +113,14 @@ func open():
 func start_models():
     start_objects(true,true)
 
-func start_objects(combat=false,models=false):
+func start_triggers():
+    start_objects(false,false,true)
+
+func start_objects(combat=false,models=false,mission=false):
     open()
     var root=ProjectSettings.globalize_path("res://../examples") if OS.has_feature("editor") else OS.get_executable_path().get_base_dir()
-    var sample_name="Stormwatch" if combat else "Sunwing"
-    var sample=Map.read_map(root.path_join(sample_name+".bwmap"))
+    var sample_name="First Light" if mission else "Stormwatch" if combat else "Sunwing"
+    var sample=Map.read_map(root.path_join(sample_name.replace(" ","-")+".bwmap"))
     if sample.has("error"):
         push_error(sample.error)
         inform(sample.error)
@@ -120,7 +128,7 @@ func start_objects(combat=false,models=false):
     # Open an untitled working copy so Save never writes over the tutorial file by accident.
     install(sample.data,"",sample_name)
     kind=6 if doc.types.has(6) else 3
-    act("models" if models else "armory" if combat else "objects")
+    act("triggers" if mission else "models" if models else "armory" if combat else "objects")
 
 func close():
     finish_stroke()
@@ -165,7 +173,7 @@ func magnify(amount,anchor):
     locate()
 
 func tick(dt):
-    if objects.visible: return
+    if objects.visible or triggers.visible: return
     life=maxf(0,life-dt)
     clock+=dt
     board.animate(clock,0)
@@ -255,7 +263,7 @@ func load_from(file):
     inform("Opened "+file.get_file())
 
 func dropped(files):
-    if game.bay.opened or pending or (dialog and dialog.visible): return
+    if triggers.visible or game.bay.opened or pending or (dialog and dialog.visible): return
     if objects.visible:
         objects.dropped(files)
         return
@@ -346,6 +354,9 @@ func act(id,confirmed=false):
         "stock":
             close()
             game.stock_match()
+        "triggers":
+            panning=false
+            triggers.begin()
         "objects","objects_inline","armory","models":
             panning=false
             objects.begin(kind if kind!=4 else 1)
@@ -500,7 +511,7 @@ func stroke():
     problem=Map.issue(doc)
 
 func handle(e):
-    if objects.visible: return
+    if objects.visible or triggers.visible: return
     if dialog and dialog.visible: return
     if e is InputEventKey and e.pressed and not e.echo:
         var k=e.keycode
@@ -511,7 +522,7 @@ func handle(e):
             var commands={KEY_Z:"redo" if e.shift_pressed else "undo",KEY_Y:"redo",KEY_S:"save_as" if e.shift_pressed else "save",KEY_O:"open",KEY_N:"new"}
             if commands.has(k): act(commands[k])
         else:
-            var commands={KEY_F3:"close",KEY_F4:"objects",KEY_F6:"armory",KEY_F7:"models",KEY_ESCAPE:"close",KEY_F5:"play",KEY_G:"grid",KEY_P:"paths",
+            var commands={KEY_F3:"close",KEY_F4:"objects",KEY_F6:"armory",KEY_F7:"models",KEY_F8:"triggers",KEY_ESCAPE:"close",KEY_F5:"play",KEY_G:"grid",KEY_P:"paths",
                 KEY_HOME:"fit",KEY_1:"terrain",KEY_2:"units",KEY_3:"decor",KEY_B:"bucket",KEY_M:"mirror"}
             if commands.has(k): act(commands[k])
         return

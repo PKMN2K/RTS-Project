@@ -53,7 +53,8 @@ char const *bw_snapshot(int const a[5]) {
         return json;
     }
     bwState_t const *s=bw_dispatch(&in);
-    if ((in.op>=BW_BEGIN && in.op<=BW_PLACE) || in.op==BW_DEFINE || in.op==BW_PROPERTY || in.op==BW_POWER) {
+    if ((in.op>=BW_BEGIN && in.op<=BW_PLACE) || in.op==BW_DEFINE || in.op==BW_PROPERTY || in.op==BW_POWER ||
+        (in.op>=BW_RULE && in.op<=BW_MISSION)) {
         emit("{\"result\":%d}",s->result);
         return json;
     }
@@ -77,6 +78,12 @@ char const *bw_snapshot(int const a[5]) {
     emit("\"kills\":%d,\"pop\":%d,\"wave\":%d,\"result\":%d,",s->kills,s->count[1],s->wave,s->result);
     emit("\"left\":%d,\"queue\":[",s->left);
     for (int i=0;i<s->queued;i++) emit("%s%d",i ? "," : "",s->queue[i]);
+    emit("],\"goal\":%d,\"done\":%d,\"ending\":%d,\"flags\":%d,\"notes\":[",s->goal,s->done,s->ending,s->flags);
+    for (int i=0;i<s->messages;i++) emit("%s%d",i ? "," : "",s->notes[i]);
+    emit("],\"fires\":[");
+    for (int i=0,n=0;i<BW_TRIGGERS;i++) {
+        if (s->fires[i]) emit("%s[%d,%d,%d,%d]",n++ ? "," : "",i,s->fires[i],s->last[i],s->missed[i]);
+    }
     emit("],\"units\":[");
     for (int i=1;i<BZ_SLOTS;i++) {
         bwUnit_t u=s->units[i];

@@ -7,6 +7,27 @@ library together with the models folder. Launch Breakwater.exe on Windows or run
 run chmod +x Breakwater first. An OpenGL 3.3-capable GPU is recommended.
 No installed game, game data, network connection or editor is required.
 
+VISUAL TRIGGER EDITOR
+
+Run Trigger-Editor.cmd or ./Trigger-Editor.sh for First Light. Press F8
+from a game or the World Editor to edit the current map.
+
+1. In Air support, select Send reinforcements. Set the quantity or
+   click the map to choose an arrival tile. Blue takes the relay
+   after four uncontested seconds and the Kestrels appear.
+2. Press F5 to test. Red attacks at seven seconds. Control the relay
+   at or after 18 seconds to win. A core loss can still end the game.
+   Return with F8 to check when each trigger ran and how many units
+   could not deploy. Editing the mission hides outdated results.
+3. New trigger adds an opening objective. Click the event to choose
+   another starting condition. Add conditions and choose Match all
+   or Match any. Actions run in order. Use the arrows to move them.
+   Set Repeat for recurring events. Switches remember earlier events.
+4. F8 applies the draft as a single undo step. Esc cancels. Ctrl+S
+   applies and saves. F5 applies and restarts the test. The mission
+   clock starts automatically when any trigger is enabled. Pause
+   freezes timers. A restart resets switches and objectives.
+
 MODELS AND TEXTURES
 
 Run Model-Manager.cmd or ./Model-Manager.sh for a working copy of
@@ -110,8 +131,8 @@ Ctrl + S / Ctrl + Shift + S    Save / Save as
 Ctrl + O / Ctrl + N      Open / new map
 
 Save a .bwmap and share it with another player. Drag that file onto
-the game to open it. Save As lets you keep variations. Version 1 and 2 maps
-open here. New maps use version 3 and need this editor or newer.
+the game to open it. Save As lets you keep variations. Version 1, 2 and 3 maps
+open here. New maps use version 4 and need this editor or newer.
 Water and cliffs stop tanks. Bridges, roads, grass and sand are passable.
 Scenery is decorative. Leave a 5 by 5 patch of passable ground around
 each core and the relay, and 3 by 3 around tanks. Aircraft can start

@@ -2,6 +2,10 @@
 
 A standalone real-time strategy prototype in this OpenRealm fork. Command tanks and aircraft, contest the relay and destroy the red core. Godot 4.8 renders the island and handles input and audio. OpenRealm's native C code runs movement, routing, unit orders and combat. **No Warcraft III or other retail game files are required.**
 
+Press **F8** to open the [Visual Trigger Editor](docs/games/breakwater/triggers.md). Run **Trigger-Editor.cmd** or **./Trigger-Editor.sh** to try First Light. Pick a landing tile for the two Kestrels, press **F5** to play and return with **F8** to see which rules fired. [Watch the mission](docs/games/breakwater/triggers.mp4).
+
+![Air support trigger with its relay condition, ordered actions and deployment tile](docs/games/breakwater/triggers.jpg)
+
 Press **F7** to open the [Model and Texture Manager](docs/games/breakwater/manager.md). Preview animation clips, inspect the pixels used by a mesh, replace DDS layers, and update one type or every linked type. Try **Model-Manager.cmd** or **./Model-Manager.sh**, drop the included **Copperwing.bwmodel** on Halcyon and press **F5**. [Watch the 17-second demonstration](docs/games/breakwater/model-manager.mp4).
 
 ![Kestrel in the model manager showing team paint, texture layers and clip controls](docs/games/breakwater/model-manager.jpg)

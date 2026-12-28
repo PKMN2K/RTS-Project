@@ -129,6 +129,8 @@ func _input(e):
         match e.keycode:
             KEY_F4: back()
             KEY_F5: commit(true)
+            KEY_F8:
+                if commit(false): host.ed.act("triggers")
             KEY_F6: commit(false)
             KEY_F7: models()
             KEY_ESCAPE: host.cancel()

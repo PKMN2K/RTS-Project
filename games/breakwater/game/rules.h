@@ -1,8 +1,13 @@
 #ifndef BZ_RULES_H
 #define BZ_RULES_H
 #include "battle.h"
+#include <limits.h>
 
 #define BZ_LIMIT 14 // vehicles and non-core structures per faction
+/* Repeated map awards and normal income share a signed snapshot field. */
+static inline void bw_credit(bwState_t *s,int amount) {
+    s->credits=s->credits>INT_MAX-amount ? INT_MAX : s->credits+amount;
+}
 #define BZ_CAPTURE 40 // uncontested ticks to take the relay from neutral
 #define BZ_RADIUS 3.6f // relay field, world units
 #define BZ_FIRST_WAVE 300 // opening deployment window, ticks
@@ -57,12 +62,24 @@ _Static_assert(2*BZ_LIMIT+3<=BZ_SLOTS,"Increase the slot pool and command mask b
 #define BW_ROWS 22 // authored rows leave a three-cell routing border on each side
 /* Each stage records terrain runs and placements in tile coordinates. The two cores occupy slots 1 and 2. */
 typedef struct { int team, kind, x, y; } bwActor_t;
+typedef struct { int op, a, b, c; } bwTerm_t;
 typedef struct {
+    int flags, nchecks, nactions;
+    bwTerm_t event, checks[BW_CHECKS], actions[BW_ACTIONS];
+} bwRule_t;
+typedef struct {
+    bwRule_t rules[BW_TRIGGERS];
+    int rule_count, waves_off;
     blueprint_t types[BW_KINDS];
     uint8_t tiles[BW_ROWS][BW_COLS];
     bwActor_t actors[BZ_SLOTS];
     int present[3], count[3], used, bad;
 } bwDesign_t;
+int bw_add_term(bwDesign_t *d,bwInput_t const *in);
+int bw_valid_rules(bwDesign_t const *d);
+void bw_triggers(bwState_t *s,bwDesign_t const *d);
+int bw_deploy(int team,int kind,int cell);
+void bw_advance(int team,int cell);
 int bw_edit(bwInput_t const *in);
 int bw_commit(bwDesign_t *design);
 #endif

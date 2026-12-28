@@ -97,6 +97,7 @@ void galaxy_combat_damage(jass_t *vm,void *source,void *target,float damage,bool
     if (!match.units[dst->s.number].kind) match.winner=src->s.player;
     else {
         match.count[dst->s.player]--;
+        match.lost[dst->s.player]|=1<<match.units[dst->s.number].kind;
         if (bw_structure(plans[match.units[dst->s.number].kind].base)) CM_BakeStaticObstacles();
         if (dst->s.player==2) match.kills++;
     }
@@ -230,6 +231,7 @@ static void init_match(void) {
     gi.ClearWorld();
     relay=(vec2_t){0};
     if (custom) {
+        if (design.waves_off) match.wave=0;
         for (int i=0;i<design.used;i++) {
             bwActor_t a=design.actors[i];
             vec2_t p={a.x+.5f-BW_COLS/2,a.y+.5f-BW_ROWS/2};
@@ -280,26 +282,66 @@ static void production(int kind) {
     }
 }
 
-/* Avoid coincident centers. The contact solver needs a direction to separate two units. */
+static void mirror(int i) {
+    bwUnit_t *v=&match.units[i];
+    edict_t *u=&sc2_edicts[i];
+    v->x=u->s.origin.x;
+    v->y=u->s.origin.y;
+    v->angle=u->s.angle;
+    v->altitude=u->s.origin.z;
+    v->moving=u->move.moving && !v->frozen;
+    v->energy=(int)floorf(u->unit.vitals[1].value+.0001f);
+    v->shield=(int)ceilf(u->unit.vitals[2].value);
+    v->hp=(int)ceilf(u->unit.vitals[0].value);
+}
+
+/* Use identical collision and terrain checks for map reinforcements and normal production. */
+static int find_slot(int kind,vec2_t base,float minimum,vec2_t *slot) {
+    float best=1e9f;
+    bool air=plans[kind].height>0;
+    for (int y=1;y<BW_ROWS-1;y++) for (int x=1;x<BW_COLS-1;x++) {
+        vec2_t p={x+.5f-BW_COLS/2,y+.5f-BW_ROWS/2};
+        float d=Vector2_distance(&p,&base);
+        if (d<minimum || d>=best || d>8.f) continue;
+        if (!air && !CM_PointIsPathableForRadius(&p,plans[kind].radius)) continue;
+        int i=1;
+        for (;i<globals.num_edicts;i++) {
+            edict_t *u=sc2_edicts+i;
+            if (u->move.flying!=air || !SC2_UnitAlive(&u->unit)) continue;
+            if (Vector2_distance(&p,&u->s.origin2)<u->unit.radius+plans[kind].radius) break;
+        }
+        if (i==globals.num_edicts) { best=d; *slot=p; }
+    }
+    return best<=8.f;
+}
+
+static vec2_t cell_center(int cell) {
+    return (vec2_t){cell%BW_COLS+.5f-BW_COLS/2,cell/BW_COLS+.5f-BW_ROWS/2};
+}
+
+int bw_deploy(int team,int kind,int cell) {
+    vec2_t p;
+    if (match.count[team]+(team==1 ? match.queued : 0)>=BZ_LIMIT ||
+        !find_slot(kind,cell_center(cell),0,&p)) return 0;
+    int id=spawn(team,kind,p);
+    if (id) {
+        send_order(id,&(bwInput_t){.op=BW_HOLD},(vec2_t){0});
+        mirror(id);
+        update_income();
+    }
+    return id;
+}
+
+void bw_advance(int team,int cell) {
+    vec2_t p=cell_center(cell);
+    group_order(team,&(bwInput_t){.op=BW_ADVANCE,.mask=0x7ffffff8,.x=lroundf(p.x*100),.y=lroundf(p.y*100)});
+    match.result=BW_OK; /* An empty scripted group is a no-op. */
+}
+
 static vec2_t launch_point(int team,int kind,int source) {
     if (custom) {
-        /* Find a clear launch tile near the actual base. Never place ground reinforcements in water. */
-        vec2_t base=sc2_edicts[source].s.origin2,slot=base;
-        float best=1e9f;
-        bool air=plans[kind].height>0;
-        for (int y=1;y<BW_ROWS-1;y++) for (int x=1;x<BW_COLS-1;x++) {
-            vec2_t p={x+.5f-BW_COLS/2,y+.5f-BW_ROWS/2};
-            float d=Vector2_distance(&p,&base);
-            if (d<2.8f || d>=best || d>8.f) continue;
-            if (!air && !CM_PointIsPathableForRadius(&p,plans[kind].radius)) continue;
-            int i=1;
-            for (;i<globals.num_edicts;i++) {
-                edict_t *u=sc2_edicts+i;
-                if (u->move.flying!=air || !SC2_UnitAlive(&u->unit)) continue;
-                if (Vector2_distance(&p,&u->s.origin2)<u->unit.radius+plans[kind].radius) break;
-            }
-            if (i==globals.num_edicts) { best=d; slot=p; }
-        }
+        vec2_t slot=sc2_edicts[source].s.origin2;
+        find_slot(kind,slot,2.8f,&slot);
         return slot;
     }
     float sign=team==1 ? -1.f : 1.f, best=-100.f;
@@ -351,7 +393,7 @@ static void update_relay(void) {
     if (match.power==BZ_CAPTURE) match.held=1;
     if (match.power==-BZ_CAPTURE) match.held=2;
     update_income();
-    if (match.tick%10==0) match.credits+=match.income;
+    if (match.tick%10==0) bw_credit(&match,match.income);
 }
 
 static void update_income(void) {
@@ -393,12 +435,13 @@ static void separate_aircraft(void) {
 static void run_frame(void) {
     match.tick++;
     if (match.queued && --match.left==0) {
-        if (!reinforce(1,match.queue[0])) match.credits+=plans[match.queue[0]].cost;
+        if (!reinforce(1,match.queue[0])) bw_credit(&match,plans[match.queue[0]].cost);
+        else match.trained=match.queue[0];
         match.queued--;
         memmove(match.queue,match.queue+1,match.queued*sizeof(int));
         match.left=match.queued ? plans[match.queue[0]].ticks : 0;
     }
-    run_bot();
+    if (match.wave) run_bot();
     bw_flights();
     if (match.winner) return;
     SC2_StepUnits();
@@ -412,8 +455,10 @@ void bw_shutdown(void) { CM_SetupPathMap(0,0,NULL); }
 bwState_t const *bw_dispatch(bwInput_t const *in) {
     match.result=BW_OK;
     match.affected=0;
+    match.messages=0;
     for (int i=1;i<globals.num_edicts;i++) match.units[i].victim=match.units[i].travel=0;
-    if ((in->op>=BW_BEGIN && in->op<=BW_PLACE) || in->op==BW_DEFINE || in->op==BW_PROPERTY || in->op==BW_POWER) {
+    if ((in->op>=BW_BEGIN && in->op<=BW_PLACE) || in->op==BW_DEFINE || in->op==BW_PROPERTY || in->op==BW_POWER ||
+        (in->op>=BW_RULE && in->op<=BW_MISSION)) {
         match.result=bw_edit(in);
         return &match;
     }
@@ -435,7 +480,7 @@ bwState_t const *bw_dispatch(bwInput_t const *in) {
             break;
         case BW_TRAIN: production(in->target); break;
         case BW_CANCEL:
-            if (match.queued) match.credits+=plans[match.queue[--match.queued]].cost;
+            if (match.queued) bw_credit(&match,plans[match.queue[--match.queued]].cost);
             if (!match.queued) match.left=0;
             break;
         case BW_MOVE: case BW_ADVANCE: case BW_TARGET: case BW_HOLD: group_order(1,in); break;
@@ -443,17 +488,7 @@ bwState_t const *bw_dispatch(bwInput_t const *in) {
         default: match.result=BW_INVALID;
         }
     }
-    for (int i=1;i<globals.num_edicts;i++) {
-        bwUnit_t *v=&match.units[i];
-        edict_t *u=&sc2_edicts[i];
-        v->x=u->s.origin.x;
-        v->y=u->s.origin.y;
-        v->angle=u->s.angle;
-        v->altitude=u->s.origin.z;
-        v->moving=u->move.moving && !v->frozen;
-        v->energy=(int)floorf(u->unit.vitals[1].value+.0001f);
-        v->shield=(int)ceilf(u->unit.vitals[2].value);
-        v->hp=(int)ceilf(u->unit.vitals[0].value);
-    }
+    for (int i=1;i<globals.num_edicts;i++) mirror(i);
+    if (custom && !match.winner && (in->op==BW_PLAY || in->op==BW_STEP)) bw_triggers(&match,&design);
     return &match;
 }

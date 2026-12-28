@@ -15,6 +15,8 @@ var cam=Camera3D.new()
 var island=Isle.new()
 var editor=preload("res://world_editor.gd").new()
 var active_map={}
+var dispatches=[]
+var notice_until=0
 var roster={}
 var pages=[]
 var page=0
@@ -81,7 +83,8 @@ func _ready():
     bay.connect_to(self)
     add_child(editor)
     editor.connect_to(self)
-    if "--model-manager" in OS.get_cmdline_user_args(): editor.start_models()
+    if "--trigger-editor" in OS.get_cmdline_user_args(): editor.start_triggers()
+    elif "--model-manager" in OS.get_cmdline_user_args(): editor.start_models()
     elif "--weapons-editor" in OS.get_cmdline_user_args(): editor.start_objects(true)
     elif "--object-editor" in OS.get_cmdline_user_args(): editor.start_objects()
     elif "--world-editor" in OS.get_cmdline_user_args(): editor.open()
@@ -133,7 +136,9 @@ func restart(initial={}):
     mode=0
     pause=false
     show_help=false
-    active=false
+    active=not active_map.is_empty() and active_map.triggers.any(func(r): return r.enabled)
+    dispatches.clear()
+    notice_until=0
     phase=0.
     elapsed=0.
     dragging=false
@@ -266,7 +271,18 @@ func sync(op,target=0,point=Vector2.ZERO,initial={}):
         return true
     return receive_snapshot(op,before)
 
+func mission_text(id): return MapData.Triggers.message(active_map,id)
+
+func briefing(): return dispatches[0] if dispatches else ""
+
 func receive_snapshot(op,before):
+    if dispatches and m.tick>=notice_until:
+        dispatches.pop_front()
+        notice_until=m.tick+30
+    for id in m.notes:
+        if not dispatches: notice_until=m.tick+30
+        if dispatches.size()>=8: dispatches.remove_at(1)
+        dispatches.append(mission_text(id))
     # Resolve events before removing casualties. A lethal shot still needs both endpoints.
     for row in m.units:
         var id=int(row[0])
@@ -433,11 +449,12 @@ func _unhandled_input(e):
     if bay.opened:
         bay.handle(e)
         return
-    if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_F3,KEY_F4,KEY_F6,KEY_F7]:
+    if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_F3,KEY_F4,KEY_F6,KEY_F7,KEY_F8]:
         editor.open()
         if e.keycode==KEY_F4: editor.act("objects")
         if e.keycode==KEY_F6: editor.act("armory")
         if e.keycode==KEY_F7: editor.act("models")
+        if e.keycode==KEY_F8: editor.act("triggers")
         return
     if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F2:
         bay.open()
