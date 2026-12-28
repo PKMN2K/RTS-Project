@@ -81,7 +81,8 @@ func _ready():
     bay.connect_to(self)
     add_child(editor)
     editor.connect_to(self)
-    if "--weapons-editor" in OS.get_cmdline_user_args(): editor.start_objects(true)
+    if "--model-manager" in OS.get_cmdline_user_args(): editor.start_models()
+    elif "--weapons-editor" in OS.get_cmdline_user_args(): editor.start_objects(true)
     elif "--object-editor" in OS.get_cmdline_user_args(): editor.start_objects()
     elif "--world-editor" in OS.get_cmdline_user_args(): editor.open()
     if catalog.warnings:
@@ -240,8 +241,8 @@ func cast_at(point,id):
     for k in units:
         if int(m.affected) & (1<<k): points.append(units[k].goal+Vector3.UP*.7)
     spells.append([u.goal+Vector3.UP,center,points,0.,a])
-    var clip=u.actor.resolve("Spell")
-    if clip.to_lower().begins_with("spell"):
+    var clip=u.actor.action_clip(Gear.KEYS[cast_slot])
+    if clip:
         u.actor.play(clip,true)
         u.fire_time=minf(.9,u.actor.player.current_animation_length)
     active=true
@@ -432,10 +433,11 @@ func _unhandled_input(e):
     if bay.opened:
         bay.handle(e)
         return
-    if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_F3,KEY_F4,KEY_F6]:
+    if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_F3,KEY_F4,KEY_F6,KEY_F7]:
         editor.open()
         if e.keycode==KEY_F4: editor.act("objects")
         if e.keycode==KEY_F6: editor.act("armory")
+        if e.keycode==KEY_F7: editor.act("models")
         return
     if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F2:
         bay.open()

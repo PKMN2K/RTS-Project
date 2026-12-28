@@ -48,6 +48,15 @@ func find_clip(wanted):
     if wanted!="Stand": return resolve("Stand")
     return "" if list.is_empty() else list[0]
 
+# Resolve an action once. A mapped clip can itself have a role name without being redirected.
+func action_clip(role):
+    if definition.routes.has(role): return definition.routes[role]
+    if role in ["Stand","Walk"]: return resolve(role)
+    var prefix="Spell" if role in ["Z","X","C"] else role
+    var choice=resolve(prefix)
+    if choice.to_lower().begins_with(prefix.to_lower()): return choice
+    return action_clip("Attack") if role=="Attack Walk" else ""
+
 func play(label,restart=false):
     var choice=resolve(label)
     if choice==current and not restart: return

@@ -1,6 +1,6 @@
 # Model Bay
 
-For map-specific models, use the [Object Editor](objects.md#add-an-m3). Its imports embed the original M3 and supported DDS files in your map. F2 affects only types that follow the local profile. The four shipped model slots remain available.
+For map-specific changes, open the [Model and Texture Manager](manager.md) with **F7** or use the [Object Editor](objects.md#add-an-m3). Its imports embed the original M3 and supported DDS files in your map. F2 affects only types that follow the local profile. The four shipped model slots remain available.
 
 ![Kestrel preview in the Model Bay](model-bay.jpg)
 
@@ -30,7 +30,7 @@ Use [the four example models](../../../games/breakwater/models) as starting poin
 | Materials | Standard MAT_ versions 15–20. Primary diffuse, emissive, specular intensity and tangent normal maps. Opaque material diffuse alpha blends team paint with the base texture. |
 | Textures | Classic 2D DDS with DXT1, DXT3, DXT5, ATI2/BC5U or uncompressed RGBA8/BGRA8 pixels. Uses the top mip. Normal maps use alpha/green for DXT5 and red/green for BC5. |
 | Rig | Up to four weighted bone influences per vertex, local bone palettes, parent-first skeletons and inverse bind matrices. |
-| Animation | Named SEQS clips with STG_/STC_ translation, quaternion and scale keys. Match playback selects Stand, Walk and Attack. Preview can cycle through other named clips. |
+| Animation | Named SEQS clips with STG_/STC_ translation, quaternion and scale keys. Playback uses Stand, Walk, Attack, moving attack and Spell clips or the map’s explicit bindings. Preview can cycle through other named clips. |
 | Limits per model | 32 MiB M3 input, 120,000 submitted vertices, 240,000 triangles, 128 surfaces, 256 bones, 256 clips and 200,000 imported transform keys. DDS sides up to 4096, 48 MiB per input and 64 MiB total top-level texture payload. |
 
 Treat this as an initial interoperability subset. MD33, separate M3A animations, DX10 DDS headers, composite or transparent material stacks, material animations, complex blending, particles, ribbons, cloth, cameras, collision shapes, sound events, attachments and other special effects are outside this implementation. A model may display its mesh while omitting those features. The game does not write M3 files.

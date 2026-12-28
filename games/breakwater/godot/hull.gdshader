@@ -6,6 +6,7 @@ uniform sampler2D specular_map : filter_linear, repeat_enable;
 uniform sampler2D emissive : source_color, filter_linear, repeat_enable;
 uniform sampler2D normal_map : filter_linear, repeat_enable;
 uniform vec4 team : source_color;
+uniform vec4 finish : source_color = vec4(1.0);
 uniform bool has_emission;
 uniform bool has_specular;
 uniform bool has_normal;
@@ -16,7 +17,7 @@ uniform bool tinted;
 void fragment() {
     vec4 base=texture(diffuse,UV);
     vec3 pigment=team_mask ? mix(team.rgb,vec3(1.0),base.a) : vec3(1.0);
-    ALBEDO=base.rgb*pigment*(tinted ? COLOR.rgb : vec3(1.0));
+    ALBEDO=base.rgb*pigment*mix(finish.rgb,vec3(1.0),team_mask ? 1.0-base.a : 0.0)*(tinted ? COLOR.rgb : vec3(1.0));
     float strength=has_specular ? texture(specular_map,UV).r : 0.04;
     ROUGHNESS=clamp(1.0-strength,0.15,1.0);
     SPECULAR=strength;

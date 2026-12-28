@@ -33,7 +33,8 @@ func setup(parent):
     hide()
     set_process(false)
     set_process_input(false)
-    notice=caption(self,"",Rect2(39,699,1115,40),16,Dim)
+    notice=caption(self,"",Rect2(39,699,954,40),16,Dim)
+    button(self,"manager","Models    F7",Rect2(1025,701,134,36),models)
     caption(self,"WEAPONS & ABILITIES",Rect2(81,21,415,31),22,Text,true)
     title=caption(self,"",Rect2(82,47,456,24),15,Dim)
     button(self,"copy","Copy",Rect2(543,29,68,41),copy_item,"Copy this definition between maps    Ctrl + C")
@@ -85,6 +86,10 @@ func dismiss():
     empty(list)
     labels.clear()
 
+func models():
+    dismiss()
+    host.manager.begin()
+
 func back():
     dismiss()
     host.preview.opened=true
@@ -125,6 +130,7 @@ func _input(e):
             KEY_F4: back()
             KEY_F5: commit(true)
             KEY_F6: commit(false)
+            KEY_F7: models()
             KEY_ESCAPE: host.cancel()
             _: return
     get_viewport().set_input_as_handled()

@@ -2,6 +2,10 @@
 
 A standalone real-time strategy prototype in this OpenRealm fork. Command tanks and aircraft, contest the relay and destroy the red core. Godot 4.8 renders the island and handles input and audio. OpenRealm's native C code runs movement, routing, unit orders and combat. **No Warcraft III or other retail game files are required.**
 
+Press **F7** to open the [Model and Texture Manager](docs/games/breakwater/manager.md). Preview animation clips, inspect the pixels used by a mesh, replace DDS layers, and update one type or every linked type. Try **Model-Manager.cmd** or **./Model-Manager.sh**, drop the included **Copperwing.bwmodel** on Halcyon and press **F5**. [Watch the 17-second demonstration](docs/games/breakwater/model-manager.mp4).
+
+![Kestrel in the model manager showing team paint, texture layers and clip controls](docs/games/breakwater/model-manager.jpg)
+
 Open the [Weapons and Abilities Editor](docs/games/breakwater/weapons.md) with **F6** to build shared weapons and give a unit or building up to three active powers. Launch **Weapons-Editor.cmd** or **./Weapons-Editor.sh** for Stormwatch. Press **F5** to play, **X** for a shield, **Z** and click for lightning, or **C** to push enemies back. [Watch the 15-second walkthrough](docs/games/breakwater/stormwatch.mp4).
 
 ![Helix cannon settings and Halcyon abilities in Stormwatch](docs/games/breakwater/weapons.jpg)

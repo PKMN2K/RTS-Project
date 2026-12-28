@@ -83,7 +83,7 @@ func dress(catalog):
     actor=(catalog.appearance(spec) if spec else catalog.active[kind]).instantiate(team)
     chassis.add_child(actor)
     catalog.fit(actor,kind,spec)
-    actor.play("Stand")
+    actor.play(actor.action_clip("Stand"))
     fire_time=0.
 
 func receive(row,cast=false):
@@ -98,8 +98,8 @@ func receive(row,cast=false):
     hp=int(row[7])
     moving=row[9]!=0
     if row[10]>0:
-        var attack=actor.resolve("Attack")
-        if attack.to_lower().begins_with("attack"):
+        var attack=actor.action_clip("Attack Walk" if moving else "Attack")
+        if attack:
             actor.play(attack,true)
             fire_time=minf(.65,actor.player.current_animation_length)
 
@@ -118,5 +118,6 @@ func animate(dt,alpha,selected):
         selection.visible=selected
         shade.rotation.y=chassis.rotation.y
     fire_time-=dt
-    if fire_time<=0: actor.play("Walk" if moving else "Stand")
+    if fire_time<=0 and not frozen:
+        actor.play(actor.action_clip("Walk" if moving else "Stand"),not actor.player.is_playing())
     if not frozen: actor.advance(dt)

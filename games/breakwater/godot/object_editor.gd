@@ -18,6 +18,7 @@ const DETAIL={
     "income":"Extra alloy each second for every surviving copy owned by the player.",
     "scale":"Visual size relative to this template. Collision uses the footprint."
 }
+var manager=preload("res://model_manager.gd").new()
 var armory=preload("res://armory_editor.gd").new()
 var ed
 var catalog
@@ -85,6 +86,8 @@ func link(editor):
     ask.confirmed.connect(finish)
     add_child(armory)
     armory.setup(self)
+    add_child(manager)
+    manager.setup(self)
     add_child(ask)
 
 func begin(k):
@@ -106,6 +109,7 @@ func begin(k):
 
 func finish():
     if armory.visible: armory.dismiss()
+    if manager.visible: manager.dismiss()
     get_viewport().gui_release_focus()
     preview.opened=false
     preview.rotating=false
@@ -132,6 +136,7 @@ func cancel():
 
 func leave_for_quit():
     if dialog_open(): return false
+    if manager.visible: return manager.commit(false)
     return armory.commit(false) if armory.visible else apply_changes(false)
 
 func apply_changes(placing):
@@ -148,13 +153,14 @@ func play():
     if apply_changes(false): ed.play()
 
 func _input(event):
-    if not visible or armory.visible or dialog_open(): return
+    if not visible or armory.visible or manager.visible or dialog_open(): return
     if event is InputEventKey and event.pressed and not event.echo:
         match event.keycode:
             KEY_ESCAPE: cancel()
             KEY_F4: apply_changes(false)
             KEY_F5: play()
             KEY_F6: armory.begin()
+            KEY_F7: manager.begin()
             KEY_C,KEY_V:
                 if not (event.ctrl_pressed or event.meta_pressed) or get_viewport().gui_get_focus_owner() is LineEdit: return
                 if event.keycode==KEY_C: copy_type()
@@ -553,7 +559,8 @@ func show_model():
     number(visual,"scale","Scale (%)",21,453,186,5)
     caption(visual,"Facing",Rect2(221,453,192,21),15,Dim,true)
     button(visual,"turn","Turn 90°    /    %d°"%(p.turns*90),Rect2(221,478,190,36),turn_model,"Rotate the model in quarter turns")
-    caption(visual,"M3 and DDS embedded in this map." if embedded else "Drop an M3 here with its DDS files alongside.",Rect2(21,538,388,33),16,Mint if embedded else Dim)
+    button(visual,"manager","Models & textures    F7",Rect2(21,533,253,36),manager.begin,"Edit textures, share models and assign animation clips")
+    caption(visual,"Embedded" if embedded else "Local" if p.model<0 else "Built-in",Rect2(279,533,130,36),15,Mint if embedded else Dim,true,HORIZONTAL_ALIGNMENT_RIGHT)
 
 func preset(index):
     if index>=5: return
@@ -575,7 +582,14 @@ func browse():
 
 func dropped(files):
     if dialog_open(): return
+    if manager.visible:
+        manager.dropped(files)
+        return
     if armory.visible: armory.back()
+    if files and files[0].get_extension().to_lower() in ["dds","bwmodel"]:
+        manager.begin()
+        manager.dropped(files)
+        return
     for file in files:
         if file.get_extension().to_lower()=="bwobject":
             load_type(file)
@@ -602,7 +616,7 @@ func import_model(file):
     show_model()
     report("Imported "+model.path+" with %d DDS textures. Save the map to keep a copy."%model.images.size(),Mint)
 
-func dialog_open(): return ask.visible or (picker and picker.visible) or (transfer and transfer.visible)
+func dialog_open(): return ask.visible or manager.busy() or (picker and picker.visible) or (transfer and transfer.visible)
 
 func copy_type():
     get_viewport().gui_release_focus()

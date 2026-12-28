@@ -57,7 +57,11 @@ check: linux test
 	grep 'BREAKWATER PASS' build/breakwater/armory.log
 	$(GODOT) --headless --path $(BW)/godot --quit-after 160 --script ../tests/weapons.gd > build/breakwater/weapons.log 2>&1
 	grep 'BREAKWATER PASS' build/breakwater/weapons.log
-	! grep -E 'SCRIPT ERROR|^ERROR:' $(addprefix build/breakwater/,match.log controls.log models.log world.log objects.log inspector.log armory.log weapons.log)
+	$(GODOT) --headless --path $(BW)/godot --quit-after 90 --script ../tests/materials.gd > build/breakwater/materials.log 2>&1
+	grep 'BREAKWATER PASS' build/breakwater/materials.log
+	$(GODOT) --headless --path $(BW)/godot --quit-after 185 --script ../tests/manager.gd > build/breakwater/manager.log 2>&1
+	grep 'BREAKWATER PASS' build/breakwater/manager.log
+	! grep -E 'SCRIPT ERROR|^ERROR:' $(addprefix build/breakwater/,match.log controls.log models.log world.log objects.log inspector.log armory.log weapons.log materials.log manager.log)
 
 # Keep model sources loose in exports. A mapper can edit them without a PCK rebuild.
 .PHONY: export-linux export-windows
@@ -66,11 +70,11 @@ export-linux: linux
 	$(GODOT) --headless --path $(BW)/godot --import
 	$(GODOT) --headless --path $(BW)/godot --export-release Linux "$(CURDIR)/build/breakwater/linux/Breakwater"
 	cp -R $(BW)/models build/breakwater/linux/
-	cp $(BW)/World-Editor.sh $(BW)/Object-Editor.sh $(BW)/Weapons-Editor.sh $(BW)/examples/* build/breakwater/linux/
-	chmod +x build/breakwater/linux/World-Editor.sh build/breakwater/linux/Object-Editor.sh build/breakwater/linux/Weapons-Editor.sh
+	cp $(BW)/World-Editor.sh $(BW)/Object-Editor.sh $(BW)/Weapons-Editor.sh $(BW)/Model-Manager.sh $(BW)/examples/* build/breakwater/linux/
+	chmod +x build/breakwater/linux/World-Editor.sh build/breakwater/linux/Object-Editor.sh build/breakwater/linux/Weapons-Editor.sh build/breakwater/linux/Model-Manager.sh
 export-windows: windows
 	mkdir -p build/breakwater/windows
 	$(GODOT) --headless --path $(BW)/godot --import
 	$(GODOT) --headless --path $(BW)/godot --export-release Windows "$(CURDIR)/build/breakwater/windows/Breakwater.exe"
 	cp -R $(BW)/models build/breakwater/windows/
-	cp $(BW)/World-Editor.cmd $(BW)/Object-Editor.cmd $(BW)/Weapons-Editor.cmd $(BW)/examples/* build/breakwater/windows/
+	cp $(BW)/World-Editor.cmd $(BW)/Object-Editor.cmd $(BW)/Weapons-Editor.cmd $(BW)/Model-Manager.cmd $(BW)/examples/* build/breakwater/windows/

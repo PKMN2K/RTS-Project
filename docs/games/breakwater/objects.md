@@ -28,6 +28,8 @@ Blue gets the sum of its buildings’ income every second plus the relay bonus w
 
 ## Add an M3
 
+Click **Models & textures** or press **F7** to edit the selected appearance. [Replace a DDS, link multiple types or choose an animation for each action](manager.md). Use **F4** to return to the same draft.
+
 Use **Import M3** or drop a community-authored MD34 model onto the open inspector. Keep its referenced DDS textures beside it. Drag the preview to rotate it. Switch between Blue and Red, select an animation, adjust visual scale and turn the forward axis in 90° steps. Movement and targeting are independent of the mesh. For example, a ground unit with a ship appearance still needs a bridge until you change its movement to Air.
 
 - **Model Bay** in the file selector follows the device’s F2 choice for the underlying template.

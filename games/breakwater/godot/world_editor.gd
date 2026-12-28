@@ -105,7 +105,10 @@ func open():
     camera()
     game.hud.queue_redraw()
 
-func start_objects(combat=false):
+func start_models():
+    start_objects(true,true)
+
+func start_objects(combat=false,models=false):
     open()
     var root=ProjectSettings.globalize_path("res://../examples") if OS.has_feature("editor") else OS.get_executable_path().get_base_dir()
     var sample_name="Stormwatch" if combat else "Sunwing"
@@ -117,7 +120,7 @@ func start_objects(combat=false):
     # Open an untitled working copy so Save never writes over the tutorial file by accident.
     install(sample.data,"",sample_name)
     kind=6 if doc.types.has(6) else 3
-    act("armory" if combat else "objects")
+    act("models" if models else "armory" if combat else "objects")
 
 func close():
     finish_stroke()
@@ -229,7 +232,7 @@ func show_units():
         if u[1]==2 and spec.speed: anchor.rotation.y=PI
         anchor.add_child(actor)
         game.catalog.fit(actor,u[0],spec)
-        actor.play("Stand")
+        actor.play(actor.action_clip("Stand"))
 
 func save_to(file):
     finish_stroke()
@@ -257,6 +260,11 @@ func dropped(files):
         objects.dropped(files)
         return
     for file in files:
+        if file.get_extension().to_lower()=="bwmodel":
+            open()
+            act("models")
+            objects.manager.dropped([file])
+            return
         if file.get_extension().to_lower()=="bwobject":
             open()
             act("objects")
@@ -338,10 +346,11 @@ func act(id,confirmed=false):
         "stock":
             close()
             game.stock_match()
-        "objects","objects_inline","armory":
+        "objects","objects_inline","armory","models":
             panning=false
             objects.begin(kind if kind!=4 else 1)
             if id=="armory": objects.armory.begin()
+            if id=="models": objects.manager.begin()
         "next_units","prev_units":
             palette_page=posmod(palette_page+(1 if id=="next_units" else -1),ceili(options.size()/6.))
         "terrain","units","decor": tab=id
@@ -502,7 +511,7 @@ func handle(e):
             var commands={KEY_Z:"redo" if e.shift_pressed else "undo",KEY_Y:"redo",KEY_S:"save_as" if e.shift_pressed else "save",KEY_O:"open",KEY_N:"new"}
             if commands.has(k): act(commands[k])
         else:
-            var commands={KEY_F3:"close",KEY_F4:"objects",KEY_F6:"armory",KEY_ESCAPE:"close",KEY_F5:"play",KEY_G:"grid",KEY_P:"paths",
+            var commands={KEY_F3:"close",KEY_F4:"objects",KEY_F6:"armory",KEY_F7:"models",KEY_ESCAPE:"close",KEY_F5:"play",KEY_G:"grid",KEY_P:"paths",
                 KEY_HOME:"fit",KEY_1:"terrain",KEY_2:"units",KEY_3:"decor",KEY_B:"bucket",KEY_M:"mirror"}
             if commands.has(k): act(commands[k])
         return

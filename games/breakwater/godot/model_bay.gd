@@ -28,6 +28,8 @@ var status=""
 var valid=false
 var labels=[]
 var clip_index=0
+var paused=false
+var rate=1.
 
 func connect_to(host):
     game=host
@@ -41,6 +43,8 @@ func create_view():
     view.msaa_3d=Viewport.MSAA_2X
     add_child(view)
     pivot=Node3D.new()
+    # Rotate the model about its own upright axis before applying the viewer's pitch.
+    pivot.rotation_order=EULER_ORDER_XYZ
     view.add_child(pivot)
     var camera=Camera3D.new()
     camera.projection=Camera3D.PROJECTION_ORTHOGONAL
@@ -128,14 +132,15 @@ func _process(dt):
     if not opened: return
     if not rotating and not facing: heading=fmod(heading-dt*.23,TAU)
     pivot.rotation=Vector3(pitch,heading+turns*PI*.5,0)
-    actor.advance(dt)
-    if labels and not actor.player.is_playing(): play_clip()
+    if not paused:
+        actor.advance(dt*rate)
+        if labels and not actor.player.is_playing(): play_clip()
     game.hud.queue_redraw()
 
 func dropped(files):
     if game.m.winner or game.editor.opened: return
     for path in files:
-        if path.get_extension().to_lower() in ["bwmap","bwobject"]: return
+        if path.get_extension().to_lower() in ["bwmap","bwobject","bwmodel"]: return
     open()
     for filename in files:
         if filename.get_extension().to_lower()=="m3":

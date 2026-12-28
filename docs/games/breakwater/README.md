@@ -1,6 +1,6 @@
 # Breakwater
 
-Breakwater is a single-player 3D skirmish with a World Editor, an [Object Editor](objects.md) and a [Weapons and Abilities Editor](weapons.md). Take the relay, build up a squad, and destroy the red core before its defenders overrun your base. The match begins on your first order. A win or loss opens the replay menu.
+Breakwater is a single-player 3D skirmish with a World Editor, an [Object Editor](objects.md), a [Weapons and Abilities Editor](weapons.md) and a [Model and Texture Manager](manager.md). Take the relay, build up a squad, and destroy the red core before its defenders overrun your base. The match begins on your first order. A win or loss opens the replay menu.
 
 ![Two blue Kestrels engage an enemy aircraft above a defended base](skirmish.jpg)
 
@@ -13,6 +13,12 @@ Extract the complete package and launch `Breakwater.exe` on Windows x64 or `./Br
 3. Press F to include reinforcements, then right-click the ground near the red core to engage along the way. Right-click an enemy directly to focus fire. The first counterattack starts at 30 seconds, then waves deploy every 24 seconds.
 
 Use left-click or a selection box to pick units. Shift toggles a clicked unit or adds a selection box. A and M arm attack-move and move commands. H orders units to hold. Zoom with the wheel, pan with the middle button or arrows, and reset with Home. The minimap accepts camera jumps and right-click orders. F1 opens the guide. See [all controls](../../../games/breakwater/PLAY.txt).
+
+## Model and Texture Manager
+
+Press **F7** to edit a type's art on this map. Select a texture to inspect its UVs or replace its DDS. Assign clips for idle, movement, attacks or individual abilities. [Try the Copperwing example and learn how to share models](manager.md). **F2** continues to control the local profile.
+
+![The Kestrel preview and texture bindings](model-manager.jpg)
 
 ## Weapons and Abilities Editor
 
@@ -45,7 +51,7 @@ Open **Editor** with **F3** or start directly with the included `World-Editor.cm
 
 | Action | Controls |
 | --- | --- |
-| Objects, playtest, weapons and abilities | F4, F5, F6 |
+| Objects, playtest, weapons and abilities, models | F4, F5, F6, F7 |
 | Terrain, units, scenery | 1, 2, 3 |
 | Paint a stroke or place an item | Left mouse |
 | Sample terrain or remove an item | Right mouse |
@@ -60,7 +66,7 @@ Each stroke or object library transaction gets one undo step. The editor retains
 
 ### Map format and simulation
 
-- [map_data.gd](../../../games/breakwater/godot/map_data.gd) reads UTF-8 JSON up to 46 MiB. The file carries `format` equal to `Breakwater`. Version 1 reads with standard templates. Version 2 adds the [object library and embedded assets](objects.md#implementation-and-tests). Version 3 adds [weapons and abilities](weapons.md#data-and-runtime). Terrain and decoration are each 22 strings of 44 digits. The top left cell is (0, 0). Tile (x, y) maps to (x − 21.5, y − 10.5) on the horizontal plane.
+- [map_data.gd](../../../games/breakwater/godot/map_data.gd) reads UTF-8 JSON up to 46 MiB. The file carries `format` equal to `Breakwater`. Version 1 reads with standard templates. Version 2 adds the [object library and embedded assets](objects.md#implementation-and-tests). Version 3 adds [weapons and abilities](weapons.md#data-and-runtime). Embedded art can carry [optional finish and action bindings](manager.md#implementation-and-tests). Terrain and decoration are each 22 strings of 44 digits. The top left cell is (0, 0). Tile (x, y) maps to (x − 21.5, y − 10.5) on the horizontal plane.
 - Terrain IDs 0–5 are water, grass, sand, road, cliff and bridge. Decoration IDs 0–4 are empty, palm, crystal, cargo and lamp. Each `units` row contains [kind, team, x, y]. Kinds 0–4 are core, Skiff, Breaker, Kestrel and relay. Kind 5 is an Outpost and 6–24 are custom types. Team 0 belongs to the relay, team 1 is blue, team 2 is red. Embedded assets are read from memory and map fields do not execute scripts. New files are staged beside the destination before renaming.
 - [world_editor.gd](../../../games/breakwater/godot/world_editor.gd) owns editing and history. [editor_panel.gd](../../../games/breakwater/godot/editor_panel.gd) draws the tool palettes. [map_board.gd](../../../games/breakwater/godot/map_board.gd) builds the same six-cell terrain chunks in the editor and test match.
 - The local bridge appends map operations 9–12, object operations 13–15, power setup 16 and live casting 17. BEGIN clears a pending draft. PAINT submits a horizontal run using selection as length, target as tile, and x and z as the first column and row. PLACE uses selection as team and target as kind. PLAY validates and starts the draft. [scenario.c](../../../games/breakwater/game/scenario.c) rejects malformed runs, duplicate objectives, overlaps and invalid placements before replacing a match. Edited terrain feeds the original routing grid. Orders, deployment and capture use the placed objectives. The network protocol and engine save files are unchanged.
@@ -139,6 +145,7 @@ Package each executable with its PCK, native library and the complete loose `mod
 | Targeting, command cards and effects | [godot/combat_hud.gd](../../../games/breakwater/godot/combat_hud.gd) and [godot/combat_fx.gd](../../../games/breakwater/godot/combat_fx.gd) |
 | Coast and solid rock positions, map conversion and collision grid | [game/island.c](../../../games/breakwater/game/island.c) |
 | Mouse and keyboard bindings, simulation clock, camera, selection | [godot/match.gd](../../../games/breakwater/godot/match.gd) |
+| Edit shared M3 assets, DDS textures and action clips | [Model and Texture Manager](manager.md) and [model_manager.gd](../../../games/breakwater/godot/model_manager.gd) |
 | M3 unit assets, DDS materials and animation | [Model Bay guide](models.md) and [original models](../../../games/breakwater/models) |
 | Unit presentation and terrain | [armor.gd](../../../games/breakwater/godot/armor.gd), [island.gd](../../../games/breakwater/godot/island.gd) and [facets.gd](../../../games/breakwater/godot/facets.gd) |
 | HUD, portraits, feedback, audio | [panel.gd](../../../games/breakwater/godot/panel.gd) and [sound.gd](../../../games/breakwater/godot/sound.gd) |

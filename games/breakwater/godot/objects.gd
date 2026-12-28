@@ -137,6 +137,32 @@ static func problem(types,book,partial=false):
             if total>Model.PACK_LIMIT: return "Imported models and textures exceed 32 MiB on this map."
     return ""
 
+static func encode_asset(model):
+    var files={}
+    for key in model.pack: files[key]=Marshalls.raw_to_base64(model.pack[key])
+    var asset={"file":model.path.get_file(),"data":files}
+    if model.routes or model.paint: asset.setup={"routes":model.routes,"paint":model.paint}
+    return asset
+
+static func decode_asset(a,total=0):
+    if not a is Dictionary or not clean(a.get("file"),255) or not a.get("data") is Dictionary:
+        return {"error":"Invalid model bundle."}
+    if a.file!=a.file.get_file() or a.file.get_extension().to_lower()!="m3" or a.data.size()>513:
+        return {"error":"Invalid model name or texture count."}
+    var files={}
+    for key in a.data:
+        if key!="mesh" and (not clean(key,1024) or key.get_extension()!="dds" or key!=key.get_file()):
+            return {"error":"Invalid material file."}
+        if not a.data[key] is String: return {"error":"Invalid model data."}
+        var bytes=Marshalls.base64_to_raw(a.data[key])
+        total+=bytes.size()
+        if not bytes or total>Model.PACK_LIMIT: return {"error":"Missing or oversized M3 data."}
+        files[key]=bytes
+    var model=Model.new()
+    if not model.read_bundle(a.file,files,a.get("setup",{})):
+        return {"error":"Cannot load "+a.file+" · "+model.error}
+    return {"model":model}
+
 # Keep immutable M3 resources shared across history entries and serialize each pack only once.
 static func write(types,book):
     var objects=[]
@@ -148,10 +174,8 @@ static func write(types,book):
         if typeof(row.model)==TYPE_OBJECT:
             var model=row.model
             if not indices.has(model):
-                var files={}
-                for key in model.pack: files[key]=Marshalls.raw_to_base64(model.pack[key])
                 indices[model]=assets.size()+4
-                assets.append({"file":model.path.get_file(),"data":files})
+                assets.append(encode_asset(model))
             row.model=indices[model]
         objects.append(row)
     var records=[]
@@ -183,22 +207,10 @@ static func read(raw,partial=false):
     if not raw.get("objects") is Array or raw.objects.size()>=limit: return {"error":"Invalid object list."}
     if not raw.get("assets") is Array or raw.assets.size()>raw.objects.size(): return {"error":"Invalid model list."}
     for a in raw.assets:
-        if not a is Dictionary or not clean(a.get("file"),255) or not a.get("data") is Dictionary:
-            return {"error":"Invalid model bundle."}
-        if a.file!=a.file.get_file() or a.file.get_extension().to_lower()!="m3" or a.data.size()>513:
-            return {"error":"Invalid model name or texture count."}
-        var files={}
-        for key in a.data:
-            if key!="mesh" and (not clean(key,1024) or key.get_extension()!="dds" or key!=key.get_file()):
-                return {"error":"Invalid material file."}
-            if not a.data[key] is String: return {"error":"Invalid model data."}
-            var bytes=Marshalls.base64_to_raw(a.data[key])
-            total+=bytes.size()
-            if not bytes or total>Model.PACK_LIMIT: return {"error":"Missing or oversized M3 data."}
-            files[key]=bytes
-        var model=Model.new()
-        if not model.read_bundle(a.file,files):
-            return {"error":"Cannot load "+a.file+" · "+model.error}
+        var loaded=decode_asset(a,total)
+        if loaded.has("error"): return loaded
+        var model=loaded.model
+        total+=model.pack_bytes
         models.append(model)
     var used={}
     for obj in raw.objects:

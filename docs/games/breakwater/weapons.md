@@ -16,6 +16,8 @@ Launch **Weapons-Editor.cmd** on Windows or **./Weapons-Editor.sh** on Linux. In
 
 [Watch the editor and skirmish walkthrough](stormwatch.mp4)
 
+Press **F7** to [assign an animation](manager.md) to each ability slot. The clip plays after a successful cast. Changing a slot's power keeps that slot's animation choice.
+
 ## Build a loadout
 
 Choose the unit or building in the right column. Use **New weapon**, **New ability** or **Duplicate**. Name it, change its settings, then press **Assign** beside the weapon or a power slot. The three slots correspond to **Z**, **X** and **C**. Click a linked name to edit that entry. **Move** puts a power in an empty slot. **Swap** exchanges two assigned powers. The cross clears a slot. Removing a shared weapon restores the type's local F4 weapon, including its previous target mask. Set that mask to **Unarmed** for a caster that only uses powers.

@@ -17,6 +17,12 @@ const SCHEMA={
     "U16_":{0:2},"U32_":{0:4},"I32_":{0:4},"U8__":{0:1},"CHAR":{0:1}
 }
 const BIND_AT={20:564,21:576,23:576,25:600,26:612,28:636,29:648,30:660}
+# Map-only presentation settings. Keep authored clips and raw DDS bytes untouched.
+const ROLES=["Stand","Walk","Attack","Attack Walk","Z","X","C"]
+const FINISHES=["Original","Arctic","Copper","Jade","Violet","Graphite"]
+const COLORS=["ffffff","84dcff","ffac71","70f4b2","d596ff","94a4b3"]
+var routes={}
+var paint=0
 var error=""
 var path=""
 var mesh=ArrayMesh.new()
@@ -64,7 +70,7 @@ func read_file(filename,collect=false):
     return ok
 
 # Embedded materials never consult the filesystem, even when a referenced texture is missing.
-func read_bundle(label,files):
+func read_bundle(label,files,setup={}):
     path=label
     _embedded=true
     pack=files
@@ -74,8 +80,20 @@ func read_bundle(label,files):
         if key!="mesh": _files[key]=key
     var ok=parse(files.mesh,"")
     _data=PackedByteArray()
-    if ok and images.size()+1!=files.size(): return fail("Unused model files")
-    return ok
+    if not ok: return false
+    if images.size()+1!=files.size(): return fail("Unused model files")
+    if not setup is Dictionary or not setup.get("routes",{}) is Dictionary:
+        return fail("Expected model settings and action bindings")
+    var finish=setup.get("paint",0)
+    if typeof(finish) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(finish) or finish<0 or finish>=COLORS.size() or int(finish)!=finish:
+        return fail("Unknown model finish")
+    for key in setup.get("routes",{}):
+        var name=setup.routes[key]
+        if key not in ROLES or not name is String or not name or not clips.has_animation(name):
+            return fail("Unknown action or clip on "+label)
+        routes[key]=name
+    paint=int(finish)
+    return true
 
 func u(p): return _data.decode_u32(p)
 func h(p): return _data.decode_u16(p)
@@ -389,6 +407,7 @@ func instantiate(team):
         for i in mesh.get_surface_count():
             var mat=mesh.surface_get_material(i).duplicate()
             mat.set_shader_parameter("team",TINT[team])
+            mat.set_shader_parameter("finish",Color(COLORS[paint]))
             materials.append(mat)
         _palette[team]=materials
     var actor=Visual.new()
