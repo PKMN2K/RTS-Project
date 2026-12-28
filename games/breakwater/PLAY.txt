@@ -7,6 +7,38 @@ library together with the models folder. Launch Breakwater.exe on Windows or run
 run chmod +x Breakwater first. An OpenGL 3.3-capable GPU is recommended.
 No installed game, game data, network connection or editor is required.
 
+OBJECT EDITOR
+
+Run Object-Editor.cmd on Windows or ./Object-Editor.sh on Linux to open a
+working copy of Sunwing. F4 opens Objects from a match or World Editor.
+Use F3 to return to the draft after testing.
+
+1. Choose Sunwing. Try a different health value or change its weapon.
+   Gold numbers mark overrides. Drag the preview to rotate it, choose a
+   team color or select an animation from the list.
+2. Choose Aegis Mast to edit the building that trains Sunwings. Assign a
+   unit here or use Trained at on the unit. Each unit trains at one type
+   of building. Map only disables production.
+3. Duplicate makes an independent type. Rename it and choose Place on map
+   to apply all object changes and select the brush. Click to place it.
+   Blue and Red each have 14 slots for units and supporting buildings.
+   Place a blue production building if your new unit needs one.
+4. Save with Ctrl+S. Press F5 to test. Tab changes production pages.
+   In the sample, press Tab then Q to train a Sunwing for 75 alloy.
+   F selects all mobile units. Right-click the relay to send them in.
+
+Ctrl+F searches. Ctrl+D duplicates. Copy and Paste work between maps
+during this session. Import type and Export type read and write .bwobject
+files. Drop Sunwing.bwobject onto a fresh map to add the fighter and its
+production building. Apply is one World Editor undo step. Cancel drops
+pending object edits. Reset restores a type from its starting template.
+
+Import M3 or drop a community MD34 .m3 onto the open Object Editor. Keep
+its DDS textures beside it. The imported mesh and supported materials
+travel inside the saved map or exported object. Combined custom files
+can use up to 32 MiB. The Model Bay option uses local F2 settings.
+You can also choose one of the four built-in models directly.
+
 WORLD EDITOR
 
 Launch World-Editor.cmd on Windows or ./World-Editor.sh on Linux.
@@ -27,12 +59,12 @@ Ctrl + S / Ctrl + Shift + S    Save / Save as
 Ctrl + O / Ctrl + N      Open / new map
 
 Save a .bwmap and share it with another player. Drag that file onto
-the game to open it. Save As lets you keep variations. Model choices
-are local. Share your custom M3 and DDS files separately.
+the game to open it. Save As lets you keep variations. Earlier version 1
+maps open here. New saves use version 2 and require this editor or newer.
 Water and cliffs stop tanks. Bridges, roads, grass and sand are passable.
 Scenery is decorative. Leave a 5 by 5 patch of passable ground around
-each core and the relay, and 3 by 3 around tanks. A Kestrel may start
-over water. A test replaces the live skirmish. Back to game resumes it
+each core and the relay, and 3 by 3 around tanks. Aircraft can start
+over water. A test replaces the live skirmish. Game resumes it
 without applying edits. Island starts the original skirmish.
 
 ISLAND SKIRMISH

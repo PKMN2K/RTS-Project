@@ -1,5 +1,7 @@
 # Model Bay
 
+For map-specific models, use the [Object Editor](objects.md#add-an-m3). Its imports embed the original M3 and supported DDS files in your map. F2 affects only types that follow the local profile. The four shipped model slots remain available.
+
 ![Kestrel preview in the Model Bay](model-bay.jpg)
 
 ## Try a change in one minute

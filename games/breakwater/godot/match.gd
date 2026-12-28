@@ -14,6 +14,9 @@ var cam=Camera3D.new()
 var island=Isle.new()
 var editor=preload("res://world_editor.gd").new()
 var active_map={}
+var roster={}
+var pages=[]
+var page=0
 var board
 var objective=Vector3.ZERO
 var hud=PanelLayer.new()
@@ -73,7 +76,8 @@ func _ready():
     bay.connect_to(self)
     add_child(editor)
     editor.connect_to(self)
-    if "--world-editor" in OS.get_cmdline_user_args(): editor.open()
+    if "--object-editor" in OS.get_cmdline_user_args(): editor.start_objects()
+    elif "--world-editor" in OS.get_cmdline_user_args(): editor.open()
     if catalog.warnings:
         push_warning(str(catalog.warnings))
         announce("Model restored. Open Models for details.")
@@ -128,7 +132,17 @@ func restart(initial={}):
     zoom=FULL
     focus=Vector2.ZERO
     camera_update()
+    roster=active_map.types if active_map else MapData.Obj.defaults()
+    var ids=[1,3,2]
+    for k in MapData.Obj.keys(roster):
+        if k>=MapData.Obj.FIRST and roster[k].speed: ids.append(k)
+    pages.clear()
+    for i in range(0,ids.size(),3): pages.append(ids.slice(i,i+3))
+    page=0
     sync(RESET,0,Vector2.ZERO,initial)
+    rules=JSON.parse_string(BreakwaterSim.dispatch(MAP,0,0,0,0)).rules
+    hud.rules=rules
+    if hud.is_inside_tree(): hud.portraits_update()
     select_all(false)
 
 func camera_update():
@@ -154,7 +168,7 @@ func announce(text):
 func select_all(sound=true,kind=0):
     picked.clear()
     for u in units.values():
-        if u.team==1 and u.kind>0 and (not kind or u.kind==kind): picked.append(u.uid)
+        if u.team==1 and not u.structure and (not kind or u.kind==kind): picked.append(u.uid)
     if sound: audio.play("select")
 
 func mask():
@@ -163,7 +177,7 @@ func mask():
     return bits
 
 func player(id):
-    return units.has(id) and units[id].kind and units[id].team==1
+    return units.has(id) and not units[id].structure and units[id].team==1
 
 func effect(p,kind,team,dest=Vector3.ZERO):
     effects.append([p,kind,team,0.,dest])
@@ -175,7 +189,7 @@ func sync(op,target=0,point=Vector2.ZERO,initial={}):
     m=initial if initial else JSON.parse_string(BreakwaterSim.dispatch(op,mask(),target,x,z))
     if op!=RESET and op!=STEP:
         if m.result!=0:
-            announce(["","Insufficient alloy","Unit cap reached","Queue full","No valid target","Breakers cannot target aircraft"][int(m.result)])
+            announce(["","Insufficient alloy","Unit cap reached","Queue full","No valid target","No selected weapon can hit that target","Required production building is missing"][int(m.result)])
             audio.play("error")
             return false
         if op!=CANCEL: active=true
@@ -190,7 +204,7 @@ func sync(op,target=0,point=Vector2.ZERO,initial={}):
             var u=Armor.new()
             units[id]=u
             add_child(u)
-            u.set_up(row,catalog)
+            u.set_up(row,catalog,roster[int(row[3])])
             if op!=RESET:
                 effect(u.position,2,u.team)
                 if u.team==1: audio.play("spawn")
@@ -250,8 +264,27 @@ func order(p,enemy=0):
         pulses.append([p,0.,op,altitude])
         mode=0
 
+func factory_ready(k):
+    for u in units.values():
+        if u.team==1 and u.kind==roster[k].producer: return true
+    return false
+
+func train_slot(slot):
+    if slot>=pages[page].size(): return
+    var k=pages[page][slot]
+    if roster[k].producer<0: announce(roster[k].name+" is available at map start only")
+    else: sync(TRAIN,k)
+
 func action(name):
+    if name.begins_with("train_") or name.begins_with("pick_"):
+        var slot=pages[page].find(int(name.get_slice("_",1)))
+        if slot>=0:
+            if name.begins_with("train_"): train_slot(slot)
+            else: select_all(true,pages[page][slot])
+        return
     match name:
+        "next_page": page=(page+1)%pages.size()
+        "prev_page": page=posmod(page-1,pages.size())
         "editor": editor.open()
         "models": bay.open()
         "pause":
@@ -273,14 +306,14 @@ func action(name):
         "resume":
             pause=false
             show_help=false
-        "skiff": sync(TRAIN,1)
-        "breaker": sync(TRAIN,2)
-        "kestrel": sync(TRAIN,3)
+        "skiff": train_slot(0)
+        "breaker": train_slot(2)
+        "kestrel": train_slot(1)
         "cancel": sync(CANCEL)
         "all": select_all()
-        "light": select_all(true,1)
-        "heavy": select_all(true,2)
-        "air": select_all(true,3)
+        "light","heavy","air":
+            var index=["light","air","heavy"].find(name)
+            if index<pages[page].size(): select_all(true,pages[page][index])
         "hold":
             mode=0
             if picked: sync(HOLD)
@@ -301,7 +334,14 @@ func select_area(p,shift):
         if player(id):
             if shift and id in picked: picked.erase(id)
             elif id not in picked: picked.append(id)
-        elif id==1: announce("Train units with Q, W or E")
+        elif id and units[id].structure and units[id].team==1:
+            var building=units[id].kind
+            var trains=[]
+            for k in roster:
+                if roster[k].producer==building: trains.append(roster[k].name)
+            var msg=roster[building].name+"  •  +%d alloy/s"%roster[building].income
+            if trains: msg+="  •  Trains "+", ".join(trains).left(65)
+            announce(msg)
     else:
         for u in units.values():
             if player(u.uid) and box.has_point(screen(u.position)) and u.uid not in picked: picked.append(u.uid)
@@ -314,8 +354,9 @@ func _unhandled_input(e):
     if bay.opened:
         bay.handle(e)
         return
-    if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F3:
+    if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_F3,KEY_F4]:
         editor.open()
+        if e.keycode==KEY_F4: editor.act("objects")
         return
     if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F2:
         bay.open()
@@ -337,7 +378,7 @@ func _unhandled_input(e):
         elif pause:
             if e.keycode==KEY_R: restart()
         else:
-            var keys={KEY_Q:"skiff",KEY_E:"breaker",KEY_W:"kestrel",KEY_3:"air",KEY_F:"all",KEY_1:"light",KEY_2:"heavy",
+            var keys={KEY_TAB:"next_page",KEY_Q:"skiff",KEY_E:"breaker",KEY_W:"kestrel",KEY_3:"air",KEY_F:"all",KEY_1:"light",KEY_2:"heavy",
                 KEY_H:"hold",KEY_A:"advance",KEY_M:"move",KEY_BACKSPACE:"cancel",KEY_V:"audio"}
             if keys.has(e.keycode): action(keys[e.keycode])
             if e.keycode==KEY_HOME:
@@ -376,7 +417,10 @@ func _unhandled_input(e):
     match e.button_index:
         MOUSE_BUTTON_LEFT:
             if mode or (enemy and picked): order(world(mouse),enemy)
-            elif player(id) and e.double_click: select_all(true,units[id].kind)
+            elif player(id) and e.double_click:
+                for i in pages.size():
+                    if units[id].kind in pages[i]: page=i
+                select_all(true,units[id].kind)
             else:
                 dragging=true
                 origin=mouse

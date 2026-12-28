@@ -57,15 +57,30 @@ func save():
     file.flush()
     return file.get_error()==OK
 
-func fit(actor,id):
-    var settings=profile.get(NAMES[id],{})
-    var base=defaults[id].mesh.get_aabb()
+# Local overrides apply only where the mapper left the model on "Model Bay".
+func slot(p): return 0 if p.base==5 else p.base
+
+func appearance(p):
+    if typeof(p.model)==TYPE_OBJECT: return p.model
+    return active[slot(p)] if p.model<0 else defaults[p.model]
+
+func adjustment(p):
+    var local=profile.get(NAMES[slot(p)],{}) if typeof(p.model)==TYPE_INT and p.model<0 else {}
+    var scale=p.scale*.01*local.get("scale",1.)
+    if p.base in [0,5] and p.footprint==1: scale*=.56
+    return [scale,(p.turns+int(local.get("turns",0)))%4]
+
+func fit(actor,id,p={}):
+    var source=slot(p) if p else id
+    var settings=profile.get(NAMES[source],{})
+    var adj=adjustment(p) if p else [settings.get("scale",1.),settings.get("turns",0)]
+    var base=defaults[source].mesh.get_aabb()
     var box=actor.definition.mesh.get_aabb()
     var ratio=base.size[base.size.max_axis_index()]/box.size[box.size.max_axis_index()]
-    var size=ratio*settings.get("scale",1.)
+    var size=ratio*adj[0]
     actor.scale=Vector3.ONE*size
-    actor.rotation.y=settings.get("turns",0)*PI*.5
-    if actor.definition.path!=defaults[id].path:
+    actor.rotation.y=adj[1]*PI*.5
+    if actor.definition!=defaults[source]:
         var pivot=box.get_center()
         pivot.y=box.position.y
         actor.position=-pivot.rotated(Vector3.UP,actor.rotation.y)*size

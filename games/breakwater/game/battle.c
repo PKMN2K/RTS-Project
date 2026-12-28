@@ -8,12 +8,7 @@
 
 #include "rules.h"
 
-blueprint_t const plans[BW_KINDS]={
-    {"Core",0,0,860,1.9f,0,6.0f,.9f,17,2,0,0},
-    {"Skiff",60,30,110,.61f,4.2f,4.8f,.7f,13,0,0,0},
-    {"Breaker",110,55,205,.78f,2.85f,6.3f,1.4f,33,2,0,BZ_AIR},
-    {"Kestrel",95,45,100,1.25f,6.3f,5.3f,.8f,14,0,3.45f,0},
-};
+blueprint_t const *plans=defaults;
 static animation_t const anims[]={
     {.name="Stand",.interval={0,1000}},
     {.name="Walk",.interval={1000,2000}},
@@ -45,7 +40,7 @@ extern void bw_island(bwState_t *state,bwDesign_t const *map);
 #include "games/starcraft-2/game/g_motion.h"
 
 static blueprint_t const *plan(cstring_t id) {
-    for (int i=0;i<BW_KINDS;i++) if (!strcmp(id,plans[i].id)) return &plans[i];
+    for (int i=0;i<BW_KINDS;i++) if (*plans[i].id && !strcmp(id,plans[i].id)) return &plans[i];
     return NULL;
 }
 
@@ -57,18 +52,19 @@ uint32_t SC2_MapUnitLinks(cstring_t id,int kind,char (*links)[SC2_LINK_LEN],uint
     return plan(id)->speed ? 2 : 1;
 }
 uint32_t SC2_MapUnitWeapons(cstring_t id,sc2UnitWeapon_t *weapons,uint32_t max) {
-    if (!max || !plan(id)) return 0;
+    blueprint_t const *p=plan(id);
+    if (!max || !p || !p->targets) return 0;
     strlcpy(weapons->link,id,sizeof(weapons->link));
     return 1;
 }
 uint64_t SC2_MapUnitTargetFlags(cstring_t id) {
     blueprint_t const *p=plan(id);
-    return p && p->altitude>0 ? BZ_AIR : BZ_GROUND;
+    return p && p->height>0 ? BZ_AIR : BZ_GROUND;
 }
 bool SC2_MapWeaponPresentation(cstring_t id,sc2WeaponPresentation_t *out) {
     blueprint_t const *p=plan(id);
     if (!p) return false;
-    *out=(sc2WeaponPresentation_t){.range=p->range,.period=p->period,.effect_count=1};
+    *out=(sc2WeaponPresentation_t){.range=p->reach*.01f,.period=p->delay*.1f,.effect_count=1};
     out->effects[0].amount=p->damage;
     return true;
 }
@@ -95,6 +91,7 @@ void galaxy_combat_damage(jass_t *vm,void *source,void *target,float damage,bool
     if (!match.units[dst->s.number].kind) match.winner=src->s.player;
     else {
         match.count[dst->s.player]--;
+        if (bw_structure(plans[match.units[dst->s.number].kind].base)) CM_BakeStaticObstacles();
         if (dst->s.player==2) match.kills++;
     }
 }
@@ -120,9 +117,10 @@ static int spawn(int team,int kind,vec2_t pos) {
             if (sc2_edicts[k].order.target==id) sc2_edicts[k].order.target=0;
     } else globals.num_edicts++;
     /* Flyers have a physical radius in their own plane, but no ground footprint. */
-    bool flying=p->altitude>0;
-    *ent=(edict_t){.inuse=true,.collision=flying ? 0 : p->radius,.move.mobile=kind!=BW_CORE,
-        .move.flying=flying,.excluded_targets=p->excluded_targets,.svflags=kind ? SVF_MONSTER : 0};
+    bool flying=p->height>0;
+    uint64_t excluded=(p->targets&1 ? 0 : BZ_GROUND) | (p->targets&2 ? 0 : BZ_AIR);
+    *ent=(edict_t){.inuse=true,.collision=flying ? 0 : p->radius,.move.mobile=p->speed>0,
+        .move.flying=flying,.excluded_targets=excluded,.svflags=p->speed ? SVF_MONSTER : 0};
     ent->s.number=id;
     ent->s.player=team;
     ent->s.origin2=pos;
@@ -132,8 +130,8 @@ static int spawn(int team,int kind,vec2_t pos) {
     sc2MapObject_t obj={.id=id,.radius=p->radius};
     strlcpy(obj.name,p->id,sizeof(obj.name));
     obj.unit_properties[0]=obj.unit_properties[2]=p->hp;
-    obj.unit_properties[19]=p->altitude;
-    obj.unit_properties[20]=p->speed;
+    obj.unit_properties[19]=p->height*.01f;
+    obj.unit_properties[20]=p->speed*.01f;
     SC2_UnitInit(ent,&obj);
     SC2_UnitChanged(ent);
     SC2_StopUnit(ent);
@@ -166,7 +164,7 @@ static void group_order(int team,bwInput_t const *in) {
     int ids[2][BZ_LIMIT],counts[2]={0};
     for (int i=3;i<globals.num_edicts;i++) {
         edict_t *u=sc2_edicts+i;
-        if ((in->mask & (1<<i)) && u->s.player==team && SC2_UnitAlive(&u->unit)) {
+        if ((in->mask & (1<<i)) && u->move.mobile && u->s.player==team && SC2_UnitAlive(&u->unit)) {
             int layer=u->move.flying;
             ids[layer][counts[layer]++]=i;
         }
@@ -207,8 +205,11 @@ static void group_order(int team,bwInput_t const *in) {
     if (!issued) match.result=BW_NO_WEAPON;
 }
 
+static void update_income(void);
+
 static void init_match(void) {
     serial=waves=0;
+    plans=custom ? design.types : defaults;
     match=(bwState_t){.credits=BZ_START_ALLOY,.wave=BZ_FIRST_WAVE};
     local=(gameClient_t){.ps.number=1};
     memset(sc2_edicts,0,sizeof(sc2_edicts));
@@ -225,8 +226,8 @@ static void init_match(void) {
             vec2_t p={a.x+.5f-BW_COLS/2,a.y+.5f-BW_ROWS/2};
             if (i==0) relay=p;
             else spawn(a.team,a.kind,p);
-            if (i==2) bw_island(&match,&design);
         }
+        bw_island(&match,&design);
     } else {
         spawn(1,0,(vec2_t){-17.5f,0});
         spawn(2,0,(vec2_t){17.5f,0});
@@ -241,12 +242,25 @@ static void init_match(void) {
         spawn(1,BW_KESTREL,(vec2_t){-14.1f,-2.25f});
         spawn(2,BW_KESTREL,(vec2_t){14,-2.25f});
     }
+    update_income();
     /* The batteries and all starting vehicles defend their initial positions. */
     for (int i=1;i<globals.num_edicts;i++) send_order(i,&(bwInput_t){.op=BW_HOLD},(vec2_t){0});
 }
 
+/* Use a surviving producer of the requested type. A destroyed last factory stops new orders. */
+static int producer(int team,int kind) {
+    int type=plans[kind].producer;
+    if (type==BW_CORE) return team;
+    for (int i=3;i<globals.num_edicts;i++) {
+        bwUnit_t u=match.units[i];
+        if (u.team==team && u.kind==type && SC2_UnitAlive(&sc2_edicts[i].unit)) return i;
+    }
+    return 0;
+}
+
 static void production(int kind) {
-    if (kind<1 || kind>=BW_KINDS) match.result=BW_INVALID;
+    if (kind<1 || kind>=BW_KINDS || !plans[kind].speed || plans[kind].producer<0) match.result=BW_INVALID;
+    else if (!producer(1,kind)) match.result=BW_NO_PRODUCER;
     else if (match.queued==BZ_QUEUE) match.result=BW_FULL;
     else if (match.count[1]+match.queued>=BZ_LIMIT) match.result=BW_CAP;
     else if (match.credits<plans[kind].cost) match.result=BW_CREDIT;
@@ -258,12 +272,12 @@ static void production(int kind) {
 }
 
 /* Avoid coincident centers. The contact solver needs a direction to separate two units. */
-static vec2_t launch_point(int team,int kind) {
+static vec2_t launch_point(int team,int kind,int source) {
     if (custom) {
         /* Find a clear launch tile near the actual base. Never place ground reinforcements in water. */
-        vec2_t base=sc2_edicts[team].s.origin2,slot=base;
+        vec2_t base=sc2_edicts[source].s.origin2,slot=base;
         float best=1e9f;
-        bool air=plans[kind].altitude>0;
+        bool air=plans[kind].height>0;
         for (int y=1;y<BW_ROWS-1;y++) for (int x=1;x<BW_COLS-1;x++) {
             vec2_t p={x+.5f-BW_COLS/2,y+.5f-BW_ROWS/2};
             float d=Vector2_distance(&p,&base);
@@ -286,7 +300,7 @@ static vec2_t launch_point(int team,int kind) {
         float clearance=100.f;
         for (int i=1;i<globals.num_edicts;i++) {
             edict_t *u=sc2_edicts+i;
-            if (!SC2_UnitAlive(&u->unit) || u->move.flying!=(plans[kind].altitude>0)) continue;
+            if (!SC2_UnitAlive(&u->unit) || u->move.flying!=(plans[kind].height>0)) continue;
             clearance=fminf(clearance,Vector2_distance(&p,&u->s.origin2)-u->unit.radius-plans[kind].radius);
         }
         if (clearance>=0) return p;
@@ -296,8 +310,10 @@ static vec2_t launch_point(int team,int kind) {
 }
 
 static int reinforce(int team,int kind) {
-    vec2_t p=launch_point(team,kind);
-    if (custom && Vector2_distance(&p,&sc2_edicts[team].s.origin2)<1) return 0;
+    int source=producer(team,kind);
+    if (!source) return 0;
+    vec2_t p=launch_point(team,kind,source);
+    if (custom && Vector2_distance(&p,&sc2_edicts[source].s.origin2)<1) return 0;
     int id=spawn(team,kind,p);
     if (id) send_order(id,&(bwInput_t){.op=BW_HOLD},(vec2_t){0});
     return id;
@@ -318,14 +334,23 @@ static void update_relay(void) {
     int sides=0;
     for (int i=3;i<globals.num_edicts;i++) {
         edict_t *u=sc2_edicts+i;
-        if (!u->move.flying && SC2_UnitAlive(&u->unit) && Vector2_distance(&u->s.origin2,&relay)<=BZ_RADIUS) sides|=u->s.player;
+        if (u->move.mobile && !u->move.flying && SC2_UnitAlive(&u->unit) && Vector2_distance(&u->s.origin2,&relay)<=BZ_RADIUS) sides|=u->s.player;
     }
     if (sides==1 && match.power<BZ_CAPTURE) match.power++;
     if (sides==2 && match.power>-BZ_CAPTURE) match.power--;
     if (!match.power) match.held=0;
     if (match.power==BZ_CAPTURE) match.held=1;
     if (match.power==-BZ_CAPTURE) match.held=2;
-    if (match.tick%10==0) match.credits+=BZ_BASE_ALLOY+(match.held==1 ? BZ_BONUS_ALLOY : 0);
+    update_income();
+    if (match.tick%10==0) match.credits+=match.income;
+}
+
+static void update_income(void) {
+    match.income=BZ_BASE_ALLOY+(match.held==1 ? BZ_BONUS_ALLOY : 0);
+    for (int i=1;i<globals.num_edicts;i++) {
+        if (match.units[i].team==1 && SC2_UnitAlive(&sc2_edicts[i].unit))
+            match.income+=plans[match.units[i].kind].income;
+    }
 }
 
 /* Aircraft share airspace without pushing ground units or blocking terrain routing. */
@@ -375,7 +400,7 @@ void bw_shutdown(void) { CM_SetupPathMap(0,0,NULL); }
 bwState_t const *bw_dispatch(bwInput_t const *in) {
     match.result=BW_OK;
     for (int i=1;i<globals.num_edicts;i++) match.units[i].victim=0;
-    if (in->op>=BW_BEGIN && in->op<=BW_PLACE) {
+    if ((in->op>=BW_BEGIN && in->op<=BW_PLACE) || in->op==BW_DEFINE || in->op==BW_PROPERTY) {
         match.result=bw_edit(in);
         return &match;
     }

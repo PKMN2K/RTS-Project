@@ -37,18 +37,44 @@ var _channels={}
 var _keys=0
 var _stc_visits=0
 var _vertex_total=0
+# A map stores just the chosen model and the material files it actually uses.
+const PACK_LIMIT=32*1024*1024
+var pack={}
+var pack_bytes=0
+var _embedded=false
+var _collect=false
 
 func fail(why):
     if not error: error=why
     return false
 
-func read_file(filename):
+func read_file(filename,collect=false):
     path=filename
     var file=FileAccess.open(filename,FileAccess.READ)
     if not file: return fail("Cannot open "+filename.get_file())
     if file.get_length()>32*1024*1024: return fail("Model exceeds 32 MiB")
-    var ok=parse(file.get_buffer(file.get_length()),filename.get_base_dir())
+    var data=file.get_buffer(file.get_length())
+    _collect=collect
+    if collect:
+        path=filename.get_file()
+        pack={"mesh":data}
+        pack_bytes=data.size()
+    var ok=parse(data,filename.get_base_dir())
     _data=PackedByteArray()
+    return ok
+
+# Embedded materials never consult the filesystem, even when a referenced texture is missing.
+func read_bundle(label,files):
+    path=label
+    _embedded=true
+    pack=files
+    for bytes in files.values(): pack_bytes+=bytes.size()
+    if not files.has("mesh") or pack_bytes>PACK_LIMIT: return fail("Invalid model bundle")
+    for key in files:
+        if key!="mesh": _files[key]=key
+    var ok=parse(files.mesh,"")
+    _data=PackedByteArray()
+    if ok and images.size()+1!=files.size(): return fail("Unused model files")
     return ok
 
 func u(p): return _data.decode_u32(p)
@@ -103,9 +129,10 @@ func parse(data:PackedByteArray,folder):
     if _sections>65536 or _table<24 or _table+16*_sections>data.size(): return fail("Invalid MD34 directory")
     var root=block(12,"MODL",true)
     if error: return false
-    if not DirAccess.dir_exists_absolute(folder): return fail("Texture folder not found")
-    for entry in DirAccess.get_files_at(folder):
-        if entry.get_extension().to_lower()=="dds": _files[entry.to_lower()]=entry
+    if not _embedded:
+        if not DirAccess.dir_exists_absolute(folder): return fail("Texture folder not found")
+        for entry in DirAccess.get_files_at(folder):
+            if entry.get_extension().to_lower()=="dds": _files[entry.to_lower()]=entry
     if not read_bones(root) or not read_clips(root.x) or not read_geometry(root): return false
     return not error
 
@@ -206,7 +233,18 @@ func map_at(p,required=false):
         return null
     if not images.has(filename):
         var decoder=TextureReader.new()
-        var image=decoder.read_file(_dir.path_join(_files[filename]))
+        var image
+        if _embedded:
+            image=decoder.decode(pack[filename])
+        elif _collect:
+            var file=FileAccess.open(_dir.path_join(_files[filename]),FileAccess.READ)
+            if not file or file.get_length()+pack_bytes>PACK_LIMIT:
+                fail("Check DDS files and the 32 MiB map asset limit")
+                return null
+            pack[filename]=file.get_buffer(file.get_length())
+            pack_bytes+=pack[filename].size()
+            image=decoder.decode(pack[filename])
+        else: image=decoder.read_file(_dir.path_join(_files[filename]))
         texture_bytes+=decoder.bytes
         if not image or texture_bytes>BUDGET:
             fail(filename+" · "+(decoder.error if decoder.error else "Texture budget exceeds 64 MiB"))

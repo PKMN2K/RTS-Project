@@ -121,7 +121,73 @@ static void editor(void) {
     puts("Editor map tests passed");
 }
 
+/* Use numeric operations here to pin the public local bridge, including the field order. */
+static void objects(void) {
+    bwState_t const *s=order(BW_RESET,0,0);
+    stage(1);
+    assert(order(13,6,3)->result==BW_OK); /* A duplicate aircraft with independent vitals. */
+    bw_dispatch(&(bwInput_t){14,6,0,321});
+    bw_dispatch(&(bwInput_t){14,6,3,425});
+    bw_dispatch(&(bwInput_t){14,6,8,25});
+    bw_dispatch(&(bwInput_t){14,6,9,8});
+    bw_dispatch(&(bwInput_t){14,6,10,7}); /* Produced by an outpost. */
+    order(13,7,5);
+    bw_dispatch(&(bwInput_t){14,7,0,555});
+    bw_dispatch(&(bwInput_t){14,7,11,9});
+    bw_dispatch(&(bwInput_t){14,7,4,42});
+    bw_dispatch(&(bwInput_t){14,7,5,750});
+    bw_dispatch(&(bwInput_t){14,7,6,15});
+    bw_dispatch(&(bwInput_t){14,7,7,2}); /* Air only. */
+    bw_dispatch(&(bwInput_t){BW_PLACE,1,7,11,15});
+    bw_dispatch(&(bwInput_t){BW_PLACE,2,6,17,15});
+    bw_dispatch(&(bwInput_t){BW_PLACE,2,1,15,15});
+    assert(order(BW_PLAY,0,0)->result==0 && s->units[5].hp==555 && s->units[4].max_hp==100);
+    assert(s->units[6].hp==321 && fabsf(s->units[6].altitude-4.25f)<.01f);
+    assert(order(BW_MOVE,1<<5,0)->result==BW_INVALID);
+    assert(order(BW_TRAIN,0,7)->result==BW_INVALID);
+    assert(order(BW_TRAIN,0,6)->result==0 && s->credits==135 && s->left==8);
+    step(1);
+    assert(s->units[6].hp==279 && s->units[7].hp==110);
+    step(9);
+    assert(s->units[8].kind==6 && s->units[8].hp==321 && s->credits==148);
+    assert(hypotf(s->units[8].x-s->units[5].x,s->units[8].y-s->units[5].y)<4);
+    assert(s->units[5].x==-10.5f && s->units[5].y==4.5f && s->units[6].hp==279);
+    /* An invalid field must neither change the active battle nor survive RESET. */
+    stage(1);
+    order(13,6,2);
+    assert(bw_dispatch(&(bwInput_t){14,6,0,-1})->result==BW_INVALID);
+    assert(order(BW_PLAY,0,0)->result==BW_INVALID && s->tick==10 && s->units[8].hp==321);
+    assert(order(BW_TRAIN,0,6)->result==0 && s->left==8);
+    order(BW_RESET,0,0);
+    assert(order(BW_TRAIN,0,6)->result==BW_INVALID);
+    /* Losing the last production building does not end the match. Revenue stops and the queued order refunds. */
+    stage(1);
+    bw_dispatch(&(bwInput_t){14,1,10,5});
+    bw_dispatch(&(bwInput_t){14,5,0,1});
+    bw_dispatch(&(bwInput_t){14,5,11,8});
+    bw_dispatch(&(bwInput_t){14,5,7,0});
+    bw_dispatch(&(bwInput_t){BW_PLACE,1,5,10,16});
+    bw_dispatch(&(bwInput_t){BW_PLACE,2,3,14,16});
+    assert(order(BW_PLAY,0,0)->result==0 && s->income==12);
+    assert(order(BW_TRAIN,0,1)->result==0 && s->credits==100);
+    step(1);
+    assert(!s->winner && !s->units[5].hp && s->income==4 && s->count[1]==2);
+    assert(order(BW_TRAIN,0,1)->result==BW_NO_PRODUCER && s->credits==100);
+    step(29);
+    assert(!s->queued && s->credits==172 && s->count[1]==2);
+    stage(1);
+    bw_dispatch(&(bwInput_t){14,1,10,6});
+    assert(order(BW_PLAY,0,0)->result==BW_INVALID);
+    stage(1);
+    bw_dispatch(&(bwInput_t){14,1,3,400});
+    bw_dispatch(&(bwInput_t){BW_PAINT,1,0,13,7});
+    assert(order(BW_PLAY,0,0)->result==0 && s->units[3].altitude==4);
+    order(BW_RESET,0,0);
+    puts("Object catalog tests passed");
+}
+
 int main(void) {
+    objects();
     editor();
     flight();
     bwState_t const *s=order(BW_RESET,0,0);

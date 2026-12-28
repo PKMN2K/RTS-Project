@@ -6,6 +6,8 @@ var uid:int
 var serial:int
 var team:int
 var kind:int
+var spec={}
+var structure=false
 var hp:int
 var max_hp:int
 var moving=false
@@ -20,7 +22,9 @@ var shade
 var actor
 var fire_time=0.
 
-func set_up(row,catalog):
+func set_up(row,catalog,definition={}):
+    spec=definition
+    structure=not definition.speed if definition else not row[3]
     uid=int(row[0])
     serial=int(row[1])
     team=int(row[2])
@@ -34,14 +38,14 @@ func set_up(row,catalog):
     last=goal
     aim=-row[6]*.001
     var dark=Batch.new()
-    if kind:
+    if not structure:
         var glass=StandardMaterial3D.new()
         glass.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
         glass.vertex_color_use_as_albedo=true
         glass.vertex_color_is_srgb=true
         glass.cull_mode=BaseMaterial3D.CULL_DISABLED
         var highlight=Batch.new()
-        var r=1.37 if airborne else 1.12 if kind==2 else .97
+        var r=1.37 if airborne else 1.12 if spec.get("base",kind)==2 else .97
         highlight.ring(UP*.094,r,.11,Color("122f41"),40)
         highlight.ring(UP*.101,r-.02,.067,Color("87faff"),40)
         selection=highlight.build(self,glass,false)
@@ -55,7 +59,7 @@ func set_up(row,catalog):
         else:
             dark.cyl(UP*.057,r*.87,.006,Color("504530"),14)
     else:
-        dark.cyl(UP*.026,2.48,.018,Color("514531"),12)
+        dark.cyl(UP*.026,1.38 if spec.get("footprint",2)==1 else 2.48,.018,Color("514531"),12)
     var sm=StandardMaterial3D.new()
     sm.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
     sm.albedo_color=Color("12203080")
@@ -64,16 +68,16 @@ func set_up(row,catalog):
     shade.position.y=-goal.y
     if kind==1: shade.scale.z=.81
     add_child(chassis)
-    if kind: chassis.rotation.y=aim
+    if not structure: chassis.rotation.y=aim
     dress(catalog)
 
 func dress(catalog):
     if actor:
         chassis.remove_child(actor)
         actor.queue_free()
-    actor=catalog.active[kind].instantiate(team)
+    actor=(catalog.appearance(spec) if spec else catalog.active[kind]).instantiate(team)
     chassis.add_child(actor)
-    catalog.fit(actor,kind)
+    catalog.fit(actor,kind,spec)
     actor.play("Stand")
     fire_time=0.
 
@@ -91,7 +95,7 @@ func receive(row):
 
 func animate(dt,alpha,selected):
     position=last.lerp(goal,clampf(alpha,0,1))
-    if kind:
+    if not structure:
         if airborne:
             hover_clock+=dt*2.9
             var turn=angle_difference(chassis.rotation.y,aim)

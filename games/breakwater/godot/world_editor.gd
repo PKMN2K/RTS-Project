@@ -20,6 +20,10 @@ var tile=1
 var radius=1
 var prop=1
 var kind=1
+var palette_page=0
+var objects
+var options=[]
+const Obj=Map.Obj
 var team=1
 var grid=false
 var paths=false
@@ -47,6 +51,9 @@ var drop_path=""
 
 func connect_to(g):
     game=g
+    objects=preload("res://object_editor.gd").new()
+    game.hud.add_child(objects)
+    objects.link(self)
     get_tree().auto_accept_quit=false
     get_window().files_dropped.connect(dropped)
 
@@ -55,6 +62,7 @@ func _notification(what):
         request_quit()
 
 func request_quit():
+    if objects.visible and not objects.leave_for_quit(): return
     if not dirty():
         get_tree().quit()
         return
@@ -87,6 +95,7 @@ func open():
         install(Map.create(),"","Twin Inlet")
     else:
         # Model Bay can change an appearance while this preview is hidden.
+        update_palette()
         show_units()
     board.show()
     pieces.show()
@@ -95,6 +104,19 @@ func open():
     game.mouse=mouse
     camera()
     game.hud.queue_redraw()
+
+func start_objects():
+    open()
+    var root=ProjectSettings.globalize_path("res://../examples") if OS.has_feature("editor") else OS.get_executable_path().get_base_dir()
+    var sample=Map.read_map(root.path_join("Sunwing.bwmap"))
+    if sample.has("error"):
+        push_error(sample.error)
+        inform(sample.error)
+        return
+    # Open an untitled working copy so Save never writes over the tutorial file by accident.
+    install(sample.data,"","Sunwing")
+    kind=6 if doc.types.has(6) else 3
+    act("objects")
 
 func close():
     finish_stroke()
@@ -106,6 +128,7 @@ func close():
     game.mouse=Vector2(-1,-1)
     game.pause=previous_pause
     game.show_field(true)
+    game.hud.portraits_update()
     game.camera_update()
     game.hud.queue_redraw()
 
@@ -138,6 +161,7 @@ func magnify(amount,anchor):
     locate()
 
 func tick(dt):
+    if objects.visible: return
     life=maxf(0,life-dt)
     clock+=dt
     board.animate(clock,0)
@@ -161,7 +185,30 @@ func install(data,file,name_text):
     camera()
     redraw_map()
 
+# Keep the current brush in view when applying, undoing or reloading an object library.
+func update_palette():
+    options=[1,2,3,0,4,5]
+    for k in Obj.keys(doc.types):
+        if k>=Obj.FIRST: options.append(k)
+    if kind not in options: kind=1
+    palette_page=options.find(kind)/6
+    game.hud.portraits_update(doc.types)
+
+func import_types(types,chosen,placing):
+    finish_stroke()
+    if doc.types!=types:
+        prior=doc.duplicate(true)
+        doc.types=types
+        finish_stroke()
+        show_units()
+    kind=chosen
+    tab="units"
+    update_palette()
+    if placing: inform("Click the map to place "+doc.types[kind].name+".")
+    game.hud.queue_redraw()
+
 func redraw_map():
+    update_palette()
     board.repaint(doc)
     show_units()
     problem=Map.issue(doc)
@@ -171,14 +218,15 @@ func show_units():
     board.beacon.position=Map.relay(doc)
     for u in doc.units:
         if u[0]==4: continue
-        var actor=game.catalog.active[u[0]].instantiate(u[1])
+        var spec=doc.types[u[0]]
+        var actor=game.catalog.appearance(spec).instantiate(u[1])
         var anchor=Node3D.new()
         pieces.add_child(anchor)
         anchor.position=Map.point(Map.pos(u))
-        if u[0]==3: anchor.position.y=3.45
-        if u[1]==2 and u[0]!=0: anchor.rotation.y=PI
+        anchor.position.y=spec.height*.01
+        if u[1]==2 and spec.speed: anchor.rotation.y=PI
         anchor.add_child(actor)
-        game.catalog.fit(actor,u[0])
+        game.catalog.fit(actor,u[0],spec)
         actor.play("Stand")
 
 func save_to(file):
@@ -203,7 +251,15 @@ func load_from(file):
 
 func dropped(files):
     if game.bay.opened or pending or (dialog and dialog.visible): return
+    if objects.visible:
+        objects.dropped(files)
+        return
     for file in files:
+        if file.get_extension().to_lower()=="bwobject":
+            open()
+            act("objects")
+            objects.load_type(file)
+            return
         if file.get_extension().to_lower()=="bwmap":
             open()
             drop_path=file
@@ -280,6 +336,11 @@ func act(id,confirmed=false):
         "stock":
             close()
             game.stock_match()
+        "objects","objects_inline":
+            panning=false
+            objects.begin(kind if kind!=4 else 1)
+        "next_units","prev_units":
+            palette_page=posmod(palette_page+(1 if id=="next_units" else -1),ceili(options.size()/6.))
         "terrain","units","decor": tab=id
         "grid": grid=not grid
         "paths": paths=not paths
@@ -294,7 +355,7 @@ func act(id,confirmed=false):
         _:
             if id.begins_with("tile"): tile=int(id.right(1))
             elif id.begins_with("prop"): prop=int(id.right(1))
-            elif id.begins_with("unit"): kind=int(id.right(1))
+            elif id.begins_with("unit"): kind=int(id.trim_prefix("unit"))
             elif id.begins_with("team"): team=int(id.right(1))
             elif id.begins_with("size"):
                 radius=int(id.right(1))
@@ -335,7 +396,7 @@ func nearest_piece(include_fixed):
         var u=doc.units[i]
         if not include_fixed and u[0] in [0,4]: continue
         var center=Map.point(Map.pos(u))
-        var top=center+Vector3.UP*[1.1,.42,.6,3.9,1.3][u[0]]
+        var top=center+Vector3.UP*(Obj.height(doc,u[0])+(1.1 if Obj.footprint(doc,u[0])==2 else .48))
         var delta=minf(game.screen(top).distance_to(mouse),game.screen(center).distance_to(mouse))
         delta*=zoom/1366.
         if delta<distance:
@@ -358,7 +419,7 @@ func move_piece():
 
 func place(p,side):
     if not Map.inside(p): return
-    if erase or kind==5:
+    if erase:
         var nearest=-1
         var dist=1.5
         for i in doc.units.size():
@@ -366,7 +427,7 @@ func place(p,side):
             if u[0] in [0,4]: continue
             var v=Map.pos(u)
             var diff=p.distance_to(v)
-            if u[0]==3: diff=minf(diff,p.distance_to(v-Vector2i(0,2)))
+            if Obj.air(doc,u[0]): diff=minf(diff,p.distance_to(v-Vector2i(0,roundi(Obj.height(doc,u[0])*.59))))
             if diff<dist:
                 nearest=i
                 dist=diff
@@ -395,10 +456,10 @@ func stroke():
     var targets=[cursor]
     if mirror and not (tab=="units" and kind==4): targets.append(reflected(cursor))
     if tab=="units":
-        if erase or kind==5:
+        if erase:
             var nearest=nearest_piece(false)
             if nearest<0:
-                inform("Right-click a vehicle. Shift-drag moves a core or relay.")
+                inform("Right-click a unit. Shift-drag moves a core or relay.")
                 return
             var at=Map.pos(doc.units[nearest])
             doc.units.remove_at(nearest)
@@ -427,6 +488,7 @@ func stroke():
     problem=Map.issue(doc)
 
 func handle(e):
+    if objects.visible: return
     if dialog and dialog.visible: return
     if e is InputEventKey and e.pressed and not e.echo:
         var k=e.keycode
@@ -437,7 +499,7 @@ func handle(e):
             var commands={KEY_Z:"redo" if e.shift_pressed else "undo",KEY_Y:"redo",KEY_S:"save_as" if e.shift_pressed else "save",KEY_O:"open",KEY_N:"new"}
             if commands.has(k): act(commands[k])
         else:
-            var commands={KEY_F3:"close",KEY_ESCAPE:"close",KEY_F5:"play",KEY_G:"grid",KEY_P:"paths",
+            var commands={KEY_F3:"close",KEY_F4:"objects",KEY_ESCAPE:"close",KEY_F5:"play",KEY_G:"grid",KEY_P:"paths",
                 KEY_HOME:"fit",KEY_1:"terrain",KEY_2:"units",KEY_3:"decor",KEY_B:"bucket",KEY_M:"mirror"}
             if commands.has(k): act(commands[k])
         return
@@ -464,6 +526,7 @@ func handle(e):
     if pending and id not in ["cancel","discard"]: return
     if id and e.button_index==MOUSE_BUTTON_LEFT:
         act(id)
+        if e.double_click and id.begins_with("unit") and id!="units" and kind!=4: act("objects")
         return
     if not CANVAS.has_point(mouse): return
     if e.button_index==MOUSE_BUTTON_MIDDLE:
@@ -477,6 +540,12 @@ func handle(e):
         if erase and tab=="terrain":
             tile=doc.tiles[cursor.y][cursor.x]
             return
+        if tab=="units" and e.double_click and not erase:
+            var index=nearest_piece(true)
+            if index>=0 and doc.units[index][0]!=4:
+                kind=doc.units[index][0]
+                act("objects")
+                return
         prior=doc.duplicate(true)
         if tab=="units" and e.shift_pressed and not erase:
             moving=nearest_piece(true)

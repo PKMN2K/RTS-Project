@@ -22,12 +22,33 @@ static void points(bwPoint_t const *arr,int count) {
         emit("%s[%d,%d,%d]",i ? "," : "",cm(p.x),cm(p.y),cm(p.r));
     }
 }
+/* Serve one schema for the inspector, saved documents and native validation, independent of the live match. */
+static void library(void) {
+    emit("{\"limit\":%d,\"fields\":[",BW_KINDS);
+    for (int i=0;i<bw_fields;i++) {
+        bwField_t f=fields[i];
+        emit("%s[\"%s\",%d,%d]",i ? "," : "",f.key,f.low,f.high);
+    }
+    emit("],\"templates\":[");
+    for (int k=0;k<BW_STANDARD;k++) {
+        blueprint_t const *p=defaults+k;
+        emit("%s[%d,\"%s\",%d",k ? "," : "",k,p->id,cm(p->radius));
+        for (int i=0;i<bw_fields;i++) emit(",%d",bw_value(p,i));
+        emit("]");
+    }
+    emit("]}");
+}
+
 /* The immutable map travels exactly once. A frame includes hits since the last dispatch. */
 char const *bw_snapshot(int const a[5]) {
     bwInput_t in={a[0],a[1],a[2],a[3],a[4]};
-    bwState_t const *s=bw_dispatch(&in);
     used=0;
-    if (in.op>=BW_BEGIN && in.op<=BW_PLACE) {
+    if (in.op==BW_LIBRARY) {
+        library();
+        return json;
+    }
+    bwState_t const *s=bw_dispatch(&in);
+    if ((in.op>=BW_BEGIN && in.op<=BW_PLACE) || in.op==BW_DEFINE || in.op==BW_PROPERTY) {
         emit("{\"result\":%d}",s->result);
         return json;
     }
@@ -47,6 +68,7 @@ char const *bw_snapshot(int const a[5]) {
         return json;
     }
     emit("{\"tick\":%d,\"gold\":%d,\"power\":%d,\"held\":%d,\"winner\":%d,",s->tick,s->credits,s->power,s->held,s->winner);
+    emit("\"income\":%d,",s->income);
     emit("\"kills\":%d,\"pop\":%d,\"wave\":%d,\"result\":%d,",s->kills,s->count[1],s->wave,s->result);
     emit("\"left\":%d,\"queue\":[",s->left);
     for (int i=0;i<s->queued;i++) emit("%s%d",i ? "," : "",s->queue[i]);

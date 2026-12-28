@@ -2,14 +2,14 @@
 #define BZ_BATTLE_H
 #include <stdint.h>
 
-/* One match per process. Slot zero is the local client. 1/2 are cores, 3..30 are mobile units. */
+/* One match per process. Slot zero is the local client. 1/2 are cores, 3..30 hold mobile units and outposts. */
 #define BZ_SLOTS 31 // fits one positive signed order mask
 #define BZ_QUEUE 5 // production slots
 #define BZ_COAST 64 // polygon samples defining the play surface
 #define BZ_ROCKS 4 // impassable ridges
 enum { BW_RESET, BW_STEP, BW_TRAIN, BW_MOVE, BW_ADVANCE, BW_TARGET, BW_HOLD, BW_CANCEL, BW_MAP,
-       BW_BEGIN, BW_PAINT, BW_PLACE, BW_PLAY };
-enum { BW_OK, BW_CREDIT, BW_CAP, BW_FULL, BW_INVALID, BW_NO_WEAPON };
+       BW_BEGIN, BW_PAINT, BW_PLACE, BW_PLAY, BW_DEFINE, BW_PROPERTY, BW_LIBRARY };
+enum { BW_OK, BW_CREDIT, BW_CAP, BW_FULL, BW_INVALID, BW_NO_WEAPON, BW_NO_PRODUCER };
 
 /* Ground-plane coordinates in hundredths of a world unit, mask indexes edicts. */
 typedef struct { int op, mask, target, x, y; } bwInput_t;
@@ -19,7 +19,7 @@ typedef struct {
     float x, y, angle, altitude;
 } bwUnit_t;
 typedef struct {
-    int tick, credits, power, held, winner, kills, count[3], queued, queue[BZ_QUEUE], left, wave, result;
+    int tick, credits, power, held, winner, kills, count[3], queued, queue[BZ_QUEUE], left, wave, result, income;
     bwPoint_t shore[BZ_COAST], rocks[BZ_ROCKS];
     bwUnit_t units[BZ_SLOTS];
 } bwState_t;

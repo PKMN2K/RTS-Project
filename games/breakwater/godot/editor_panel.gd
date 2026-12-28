@@ -1,6 +1,7 @@
 extends RefCounted
 ## All hit regions and brush feedback use the same logical canvas as the match.
 const Map=preload("res://map_data.gd")
+const Obj=Map.Obj
 const Ink=Color("081924")
 const Dim=Color("a4bbc9")
 const Text=Color("f0f8fa")
@@ -116,13 +117,13 @@ func overlay():
         for u in ed.doc.units:
             var pt=cell_rect(Map.pos(u)).get_center()
             var color=h.TEAM[u[1]]
-            if u[0]==3: h.draw_dashed_line(pt,pt-Vector2(0,size.y*2),color,2,4)
-            h.draw_arc(pt,Map.RADIUS[u[0]]*size.x,0,TAU,36,color,1.7,true)
+            if Obj.air(ed.doc,u[0]): h.draw_dashed_line(pt,ed.game.screen(Map.point(Map.pos(u))+Vector3.UP*Obj.height(ed.doc,u[0])),color,2,4)
+            h.draw_arc(pt,Obj.radius(ed.doc,u[0])*size.x,0,TAU,36,color,1.7,true)
     if ed.problem:
         for u in ed.doc.units:
-            if u[0]==3: continue
+            if Obj.air(ed.doc,u[0]): continue
             var p=Map.pos(u)
-            var r=2 if u[0] in [0,4] else 1
+            var r=Obj.footprint(ed.doc,u[0])
             for y in range(p.y-r,p.y+r+1):
                 for x in range(p.x-r,p.x+r+1):
                     if not Map.inside(Vector2i(x,y)) or Map.blocked(ed.doc.tiles[y][x]):
@@ -131,11 +132,11 @@ func overlay():
         var item=ed.doc.units[ed.moving]
         var target=cell_rect(ed.cursor+ed.grab).get_center()
         h.draw_dashed_line(cell_rect(Map.pos(item)).get_center(),target,Text,2,6)
-        h.draw_arc(target,Map.RADIUS[item[0]]*size.x,0,TAU,36,h.TEAM[item[1]],3.,true)
+        h.draw_arc(target,Obj.radius(ed.doc,item[0])*size.x,0,TAU,36,h.TEAM[item[1]],3.,true)
         return
     if Map.inside(ed.cursor):
         var r=ed.radius if ed.tab=="terrain" and not ed.bucket else 0
-        if ed.tab=="units": r=2 if ed.kind in [0,4] else 1 if ed.kind in [1,2] else 0
+        if ed.tab=="units": r=0 if Obj.air(ed.doc,ed.kind) else Obj.footprint(ed.doc,ed.kind)
         var cells=[ed.cursor]
         if ed.mirror and not (ed.tab=="units" and ed.kind==4): cells.append(ed.reflected(ed.cursor))
         for cell in cells:
@@ -163,9 +164,10 @@ func paint(canvas,editor):
     button("save","Save",526,29,71,41,false,"Save this map    Ctrl + S")
     button("save_as","Save as",604,29,88,41,false,"Save a copy    Ctrl + Shift + S")
     h.line(Vector2(710,31),Vector2(710,67),Line)
-    button("undo","Undo",728,29,78,41,false,"Undo one stroke    Ctrl + Z",not ed.undo_stack.is_empty())
-    button("redo","Redo",813,29,78,41,false,"Redo one stroke    Ctrl + Y",not ed.redo_stack.is_empty())
-    button("close","Back to game",918,29,143,41,false,"Keep this draft and return to the match    F3")
+    button("undo","Undo",719,29,59,41,false,"Undo one stroke    Ctrl + Z",not ed.undo_stack.is_empty())
+    button("redo","Redo",784,29,57,41,false,"Redo one stroke    Ctrl + Y",not ed.redo_stack.is_empty())
+    button("objects","Objects   F4",850,29,113,41,ed.tab=="units","Edit units, buildings and M3 models")
+    button("close","Game",972,29,79,41,false,"Keep this draft and return to the match    F3")
     button("stock","Island",1068,29,76,41,false,"Restart the original island match and keep your draft")
     button("play","Playtest     F5",1160,27,170,45,false,"Test the current draft    F3 returns here",true,true)
     h.poly([Vector2(1176,43),Vector2(1185,49),Vector2(1176,55)],Ink)
@@ -175,28 +177,32 @@ func paint(canvas,editor):
         button(t,["Terrain","Units","Scenery"][i],1058+i*92,117,87,40,ed.tab==t,"Switch palette    "+str(i+1))
     var land=ed.tab=="terrain"
     var units=ed.tab=="units"
-    label("SURFACES" if land else "STARTING PIECES" if units else "DECORATIONS",1060,198,15,Dim)
-    var keys=[1,2,3,0,4,5] if land else [1,2,3,0,4,5] if units else [1,2,3,4,0]
+    label("SURFACES" if land else "PLACEMENT" if units else "DECORATIONS",1060,198,15,Dim)
+    var keys=[1,2,3,0,4,5] if land else [1,2,3,4,0]
+    if units:
+        keys=ed.options.slice(ed.palette_page*6,ed.palette_page*6+6)
+        var pages=ceili(ed.options.size()/6.)
+        if pages>1:
+            button("prev_units","‹",1205,169,35,32)
+            label("%d / %d"%[ed.palette_page+1,pages],1268,191,15,Text,.5)
+            button("next_units","›",1296,169,35,32)
     for i in keys.size():
         var k=keys[i]
         var x=1059+(i%2)*140
         var y=212+floori(i/2.)*72
         var p=Vector2(x+32,y+32)
         var id=("tile" if land else "unit" if units else "prop")+str(k)
-        var name_text=TILES[k] if land else ("Eraser" if k==5 else Map.LABELS[k]) if units else PROPS[k]
+        var name_text=TILES[k] if land else Obj.label(ed.doc,k) if units else PROPS[k]
         var selected=k==(ed.tile if land else ed.kind if units else ed.prop)
         var tip=["Blocks ground movement","Walkable grass","Walkable sand","Paved ground","Blocks ground movement","Walkable bridge over water"][k] if land else ""
+        if units: tip=name_text+("    •    Double-click to edit" if k!=4 else "    •    Neutral capture point")
         button(id,"",x,y,132,64,selected,tip)
         if land: swatch(p,k)
         elif not units: icon(p,k)
-        elif k in [1,2,3]: h.draw_texture_rect(h.portraits[k],Rect2(x+3,y+13,54,39),false)
-        elif k==4: h.diamond(p,16,Amber)
-        elif k==0:
-            h.hexagon(p,17,h.TEAM[ed.team])
-            h.hexagon(p,11,Ink)
-            h.hexagon(p,7,h.TEAM[ed.team])
-        else: icon(p,0)
-        label(name_text,x+59,y+38,16,Bright if selected else Text)
+        elif k==4: h.diamond(Vector2(x+66,y+21),15,Amber)
+        else: h.draw_texture_rect(h.portraits[k],Rect2(x+36,y,60,43),false)
+        if units: label(h.short(name_text,119,16),x+66,y+57,16,Bright if selected else Text,.5)
+        else: label(name_text,x+59,y+38,16,Bright if selected else Text)
     h.line(Vector2(1059,440),Vector2(1330,440),Line)
     if land:
         label("BRUSH SIZE",1060,472,15,Dim)
@@ -205,6 +211,7 @@ func paint(canvas,editor):
         toggle("bucket","Fill connected tiles",541,ed.bucket,"Flood fill a matching area    B")
     elif units:
         label("OWNER",1060,472,15,Dim)
+        button("objects_inline","Edit objects…",1194,447,137,33,false,"Open the Object Editor    F4")
         for i in [1,2]:
             button("team"+str(i),"Blue" if i==1 else "Red",1059+(i-1)*140,487,132,40,ed.team==i)
             h.draw_circle(Vector2(1083+(i-1)*140,507),6,h.TEAM[i])
@@ -219,7 +226,7 @@ func paint(canvas,editor):
     h.line(Vector2(1059,656),Vector2(1330,656),Line)
     label("QUICK TIP",1060,686,14,Amber)
     label("Drag to paint. Right-click to sample." if land else "Shift-drag a piece to move it." if units else "Try crystals along the shore.",1060,712,15,Text,0,false)
-    label("Ctrl + Z undoes a whole stroke." if not units else "Right-click to remove a vehicle.",1060,733,15,Dim,0,false)
+    label("Ctrl + Z undoes a whole stroke." if not units else "Right-click to remove a piece.",1060,733,15,Dim,0,false)
     h.card(Rect2(16,685,1008,65))
     button("grid","Grid",28,697,68,41,ed.grid,"Toggle the tile grid    G")
     button("paths","Pathing",103,697,91,41,ed.paths,"Highlight water and cliffs    P")

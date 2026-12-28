@@ -21,6 +21,7 @@ var boxes={}
 var surfaces=[]
 var presets={}
 var portraits={}
+var portrait_views={}
 var hint=""
 var m
 var pos
@@ -31,10 +32,25 @@ func _ready():
     for p in game.island.coast: map_poly.append(on_map(p))
     portraits_update()
 
-func portraits_update():
-    for child in get_children():
-        if child is SubViewport: child.queue_free()
-    for k in [1,2,3]:
+func short(s,w,sz):
+    if BOLD.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x<=w: return s
+    while s and BOLD.get_string_size(s+"…",HORIZONTAL_ALIGNMENT_LEFT,-1,sz).x>w: s=s.left(-1)
+    return s+"…"
+
+func portraits_update(defs={}):
+    var types=defs if defs else game.roster
+    # Re-render only changed appearances. Searching and switching rows reuse their existing textures.
+    for k in portrait_views.keys():
+        if types.has(k): continue
+        portraits.erase(k)
+        portrait_views[k].view.queue_free()
+        portrait_views.erase(k)
+    for k in types:
+        var spec=types[k]
+        var signature=[spec.base,spec.footprint,game.catalog.appearance(spec),game.catalog.adjustment(spec)]
+        if portrait_views.has(k):
+            if portrait_views[k].signature==signature: continue
+            portrait_views[k].view.queue_free()
         # Render the actual in-game meshes once from a lower camera for the build cards.
         var view=SubViewport.new()
         view.transparent_bg=true
@@ -45,10 +61,11 @@ func portraits_update():
         add_child(view)
         var cam=Camera3D.new()
         cam.projection=Camera3D.PROJECTION_ORTHOGONAL
-        cam.size=2.44 if k==3 else 2.16 if k==2 else 1.89
+        cam.size=2.44 if spec.base==3 else 2.16 if spec.base==2 else 1.89
+        if not spec.speed: cam.size=5.9 if spec.footprint==2 else 3.3
         view.add_child(cam)
         cam.position=Vector3(-3.2,3.6,5.2)
-        cam.look_at(Vector3(0,.6,0))
+        cam.look_at(Vector3(0,.6 if spec.speed else cam.size*.33,0))
         var sun=DirectionalLight3D.new()
         view.add_child(sun)
         sun.rotation_degrees=Vector3(-48,-20,0)
@@ -59,9 +76,10 @@ func portraits_update():
         sun.light_energy=.89
         var unit=game.Armor.new()
         view.add_child(unit)
-        unit.set_up([0,0,1,k,0,0,0,1,1,0,0,0],game.catalog)
+        unit.set_up([0,0,1,k,0,0,0,1,1,0,0,0],game.catalog,spec)
         unit.rotation.y=-.08
         portraits[k]=view.get_texture()
+        portrait_views[k]={"view":view,"signature":signature}
 
 func at(p):
     for key in boxes:
@@ -195,7 +213,7 @@ func top():
     quiet_button("help",Vector2(1288,48),"Controls    F1")
     quiet_button("pause",Vector2(1328,48),"Pause    Space")
     if Rect2(1034,16,184,64).has_point(pos):
-        hint="Alloy   +%d/s      •      Units deployed"%[rules.base+(rules.bonus if m.held==1 else 0)]
+        hint="Alloy   +%d/s      •      Units deployed"%[m.income]
 
 func on_map(p):
     return MAP.get_center()+p*4.32
@@ -223,12 +241,12 @@ func minimap():
             var side=forward.orthogonal()
             for size in [6.,4.]:
                 poly([p+forward*size,p+(side-forward*.76)*size,p-forward*size*.37,p-(side+forward*.76)*size],INK if size>4 else TEAM[u.team])
-        elif u.kind:
+        elif not u.structure:
             draw_circle(p,3.9,INK)
             draw_circle(p,2.6,TEAM[u.team])
         else:
-            hexagon(p,9,INK)
-            hexagon(p,7,TEAM[u.team])
+            hexagon(p,6 if u.kind else 9,INK)
+            hexagon(p,4 if u.kind else 7,TEAM[u.team])
     var objective=on_map(Vector2(game.objective.x,game.objective.z))
     diamond(objective,7,INK)
     diamond(objective,5,TEAM[int(m.held)])
@@ -268,9 +286,12 @@ func selection():
     label("Select all",Vector2(505,654),15,CYAN if boxes.all.has_point(pos) else WHITE,false,1)
     keycap("F",Vector2(523,648))
     if boxes.all.has_point(pos): hint="Select all units"
-    for k in [1,2,3]:
-        var key=["","light","heavy","air"][k]
-        var x=274+(k-1)*91
+    var squad=game.pages[game.page].duplicate()
+    if not game.page: squad=[1,2,3]
+    for i in squad.size():
+        var k=squad[i]
+        var key="pick_"+str(k)
+        var x=274+i*91
         var r=Rect2(x,667,85,66)
         boxes[key]=r
         var over=r.has_point(pos)
@@ -283,7 +304,7 @@ func selection():
                 hp+=game.units[id].hp
                 cap+=game.units[id].max_hp
         box(r,Color("143b50") if n else Color("122b3b"),7,CYAN if over else BORDER)
-        if over: hint="Select all "+game.catalog.NAMES[k]+"s    "+str(k)
+        if over: hint="Select all   •   "+game.roster[k].name+"    "+str(i+1)
         draw_texture_rect(portraits[k],Rect2(x+1,673,54,40),false,WHITE if n else Color("7891a3"))
         label("×%d"%n,Vector2(x+65,701),16,WHITE if n else GRAY,true,.5)
         box(Rect2(x+8,721,69,4),INK,2)
@@ -294,28 +315,43 @@ func selection():
     command("advance",657,"Attack","A","Advance and engage enemies",game.mode==game.ADVANCE)
     command("hold",744,"Hold","H","Stop here and defend",false)
 
-func produce(k,x):
+func produce(k,x,hotkey):
     var r=Rect2(x,667,149,66)
     var hot=r.has_point(pos)
-    var title=game.catalog.NAMES[k]
-    var hotkey=["","Q","E","W"][k]
-    boxes[title.to_lower()]=r
+    var spec=game.roster[k]
+    var title=spec.name
+    boxes["train_"+str(k)]=r
     var cost=int(rules.cost[k])
-    var ready=m.gold>=cost and m.pop+m.queue.size()<rules.limit and m.queue.size()<rules.slots
+    var ready=game.factory_ready(k) and m.gold>=cost and m.pop+m.queue.size()<rules.limit and m.queue.size()<rules.slots
     var c=GOLD if ready else GRAY
     if hot:
-        var desc=["","Skiff   •   Fast tank, hits air and ground","Breaker   •   Heavy tank, ground targets only","Kestrel   •   Flies over obstacles, hits air and ground"]
-        hint=desc[k]+"   •   %.1fs"%(rules.time[k]*.1)
+        var producer=game.roster[spec.producer].name if spec.producer>=0 else ""
+        hint=title+"   •   "+game.MapData.Obj.TARGETS[spec.targets]
+        if producer: hint+="   •   %s   •   %.1fs"%[producer,rules.time[k]*.1]
+        else: hint+="   •   Map placement only"
     box(r,Color("26536a") if hot else MID,7,CYAN if hot else BORDER)
     draw_texture_rect(portraits[k],Rect2(x+1,678,62,45),false,WHITE if ready else Color("8a9ca9"))
-    label(title,Vector2(x+65,693),17,WHITE if ready else SUB)
+    label(short(title,80,16),Vector2(x+63,693),16,WHITE if ready else SUB)
+    if not game.factory_ready(k):
+        label("Map only" if spec.producer<0 else "No facility",Vector2(x+63,718),14,SUB)
+        return
     alloy(Vector2(x+72,714),6.5)
     label(cost,Vector2(x+84,719),15,c)
     keycap(hotkey,Vector2(x+133,714),hot)
 
 func production():
     card(Rect2(853,626,497,124))
-    label("PRODUCTION",Vector2(873,654),14,SUB)
+    if game.pages.size()>1:
+        for i in 2:
+            var key="next_page" if i else "prev_page"
+            var r=Rect2(869+i*94,632,32,29)
+            boxes[key]=r
+            if r.has_point(pos): hint="Cycle squad and production cards    Tab"
+            box(r,MID,5,CYAN if r.has_point(pos) else BORDER)
+            label("›" if i else "‹",r.get_center()+Vector2(0,6),23,CYAN,true,.5)
+        label("%d / %d"%[game.page+1,game.pages.size()],Vector2(932,653),15,WHITE,true,.5)
+        if not m.queue: label("Tab   •   More units",Vector2(1013,653),15,SUB)
+    else: label("PRODUCTION",Vector2(873,654),14,SUB)
     var q=m.queue
     if q.size():
         var k=q[0]
@@ -324,15 +360,14 @@ func production():
         box(Rect2(1044,645,124,6),INK,3)
         if frac>0: box(Rect2(1044,645,124*frac,6),CYAN,3)
         for i in q.size():
-            hexagon(Vector2(1188+i*22,648),8,[WHITE,CYAN,GOLD,Color("c5acff")][int(q[i])])
+            hexagon(Vector2(1188+i*22,648),8,[WHITE,CYAN,GOLD,Color("c5acff")][int(q[i])%4])
         boxes.cancel=Rect2(1290,633,44,28)
         label("×",Vector2(1315,655),23,RED if boxes.cancel.has_point(pos) else SUB,true,.5)
         if boxes.cancel.has_point(pos): hint="Cancel last order and refund    Backspace"
     else:
-        label("+%d alloy/s"%[rules.base+(rules.bonus if m.held==1 else 0)],Vector2(1330,654),15,GOLD,true,1)
-    produce(1,870)
-    produce(3,1027)
-    produce(2,1184)
+        label("+%d alloy/s"%[m.income],Vector2(1330,654),15,GOLD,true,1)
+    var options=game.pages[game.page]
+    for i in options.size(): produce(options[i],870+157*i,["Q","W","E"][i])
 
 func flash(p,tone,t):
     for i in 8:
@@ -352,15 +387,15 @@ func feedback():
             draw_dashed_line(above,foot,Color(TEAM[u.team],.85),1.6,4.)
             draw_circle(foot,4,INK)
             draw_circle(foot,2.8,TEAM[u.team])
-        if u.kind and not hover and not has and u.hp==u.max_hp and u.team==1: continue
-        var p=game.screen(u.position+Vector3.UP*(1.35 if u.kind else 4.0))
+        if not u.structure and not hover and not has and u.hp==u.max_hp and u.team==1: continue
+        var p=game.screen(u.position+Vector3.UP*(1.35 if not u.structure else 2.5 if u.spec.footprint==1 else 4.0))
         p.y-=12*scale_factor
         var w=(37 if u.kind else 86)*minf(1.5,scale_factor)
         if u.kind or u.hp!=u.max_hp:
             box(Rect2(p.x-w*.5-2,p.y-2,w+4,8),INK,3)
             box(Rect2(p.x-w*.5,p.y,w*u.hp/u.max_hp,4),TEAM[u.team],1)
         if hover and not game.dragging:
-            var name=game.catalog.NAMES[u.kind]+"   %d / %d"%[u.hp,u.max_hp]
+            var name=u.spec.name+"   %d / %d"%[u.hp,u.max_hp]
             var width=REG.get_string_size(name,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x+20
             box(Rect2(p-Vector2(width*.5,33),Vector2(width,25)),PANEL,6)
             label(name,p-Vector2(0,15),14,WHITE,false,.5)
@@ -425,7 +460,7 @@ func buttons():
     if game.mode:
         text="Choose a move destination    •    Esc to cancel" if game.mode==game.MOVE else "Choose an attack destination    •    Esc to cancel"
     elif game.message_left>0: text=game.messages
-    elif not game.active: text="3 selects aircraft   •   Right-click to advance   •   Capture with tanks"
+    elif not game.active: text="Right-click to advance   •   Capture with ground units"
     elif not m.winner: text="Next wave   "+timer(m.wave+9)
     if hint: text=hint
     if text:
@@ -465,8 +500,8 @@ func dialog():
         ["Click or drag   /   Shift","Select vehicles   /   Add or remove"],
         ["Right-click   /   A","Attack-move or focus a target"],
         ["M   /   H","Move without firing   /   Hold"],
-        ["F   /   1   /   2   /   3","All units   /   Skiffs   /   Breakers   /   Kestrels"],
-        ["Q   /   W   /   E","Train Skiff   /   Kestrel   /   Breaker"],
+        ["F   /   1   /   2   /   3","All units   /   Select by card on current page"],
+        ["Q   /   W   /   E","Train by card   •   Tab changes pages"],
         ["Wheel   /   Middle drag","Zoom   /   Pan   •   Home resets"],
         ["Space   /   F11   /   V","Pause   /   Fullscreen   /   Sound"]]
     for i in rows.size():
@@ -483,6 +518,7 @@ func _draw():
     pos=game.mouse
     hint=""
     if game.editor.opened:
+        if game.editor.objects.visible: return
         game.editor.panel.paint(self,game.editor)
         return
     if m.is_empty(): return

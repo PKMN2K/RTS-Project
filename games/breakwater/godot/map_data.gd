@@ -1,10 +1,9 @@
 extends RefCounted
-## Version 1 is data only. Tiles are centered on half-integer world coordinates.
+## Version 2 adds map-local types and embedded assets. Tiles are centered on half-integer world coordinates.
+const Obj=preload("res://objects.gd")
 const W=44
 const H=22
 const LIMIT=14
-const LABELS=["Core","Skiff","Breaker","Kestrel","Relay"]
-const RADIUS=[1.9,.61,.78,1.25,2.25]
 const COLORS=["197f9b","86b761","efc980","647e89","48536a","c5894f"]
 const BEGIN=9
 const PAINT=10
@@ -22,7 +21,7 @@ static func relay(d):
     return Vector3.ZERO
 
 static func create(starter=true):
-    var d={"tiles":[],"props":[],"units":[[0,1,5,10],[0,2,38,10],[4,0,22,10]]}
+    var d={"types":Obj.defaults(),"tiles":[],"props":[],"units":[[0,1,5,10],[0,2,38,10],[4,0,22,10]]}
     for y in H:
         var row=[]
         var decor=[]
@@ -54,28 +53,30 @@ static func create(starter=true):
 
 # A draft may temporarily be unplayable. Save it and explain the first conflict before Test.
 static func issue(d):
+    var err=Obj.problem(d.types)
+    if err: return err
     var counts=[0,0,0]
     var fixed=[0,0,0]
     for i in d.units.size():
         var u=d.units[i]
         var p=pos(u)
         var k=u[0]
-        var r=2 if k in [0,4] else 1
+        var r=Obj.footprint(d,k)
         if k in [0,4]: fixed[u[1]]+=1
         else: counts[u[1]]+=1
         if counts[u[1]]>LIMIT: return "Use at most 14 units per team."
         if not inside(p-Vector2i(r,r)) or not inside(p+Vector2i(r,r)):
-            return "Move the %s at %s away from the edge."%[LABELS[k],p]
-        if k!=3:
+            return "Move the %s at %s away from the edge."%[Obj.label(d,k),p]
+        if not Obj.air(d,k):
             for y in range(p.y-r,p.y+r+1):
                 for x in range(p.x-r,p.x+r+1):
                     if blocked(d.tiles[y][x]):
-                        return "Clear %d × %d land around the %s at %s."%[2*r+1,2*r+1,LABELS[k],p]
+                        return "Clear %d × %d land around the %s at %s."%[2*r+1,2*r+1,Obj.label(d,k),p]
         for j in i:
             var b=d.units[j]
-            if (k==3)!=(b[0]==3): continue
-            if p.distance_to(pos(b))<RADIUS[k]+RADIUS[b[0]]:
-                return "Move the %s at %s away from the %s."%[LABELS[k],p,LABELS[b[0]]]
+            if Obj.air(d,k)!=Obj.air(d,b[0]): continue
+            if p.distance_to(pos(b))<Obj.radius(d,k)+Obj.radius(d,b[0])-.00001:
+                return "Move the %s at %s away from the %s."%[Obj.label(d,k),p,Obj.label(d,b[0])]
     if fixed!=[1,1,1]: return "Place one relay and a core for each side."
     return ""
 
@@ -88,16 +89,23 @@ static func write_rows(rows):
     return encoded
 
 static func encode(d):
-    return JSON.stringify({"format":"Breakwater","version":1,"terrain":write_rows(d.tiles),
-        "decoration":write_rows(d.props),"units":d.units},"\t")
+    var raw=Obj.write(d.types)
+    raw.merge({"format":"Breakwater","version":2,"terrain":write_rows(d.tiles),
+        "decoration":write_rows(d.props),"units":d.units})
+    return JSON.stringify(raw,"\t")
 
 # Stage beside the destination so a failed write cannot truncate the previous revision.
 static func save_map(path,d):
+    var problem=Obj.problem(d.types)
+    if problem: return problem
+    return save_document(path,encode(d))
+
+static func save_document(path,text):
     var full=ProjectSettings.globalize_path(path)
     var tmp=full+".%s.tmp"%OS.get_process_id()
     var file=FileAccess.open(tmp,FileAccess.WRITE)
     if not file: return "Cannot write here. Choose a different folder."
-    file.store_string(encode(d))
+    file.store_string(text)
     file.flush()
     var ok=file.get_error()==OK
     file.close()
@@ -122,12 +130,17 @@ static func decode_rows(rows,largest):
 static func read_map(path):
     var file=FileAccess.open(path,FileAccess.READ)
     if not file: return {"error":"Cannot open this map."}
-    if file.get_length()>131072: return {"error":"Map exceeds the 128 KiB limit."}
+    if file.get_length()>Obj.MAP_LIMIT: return {"error":"Map exceeds the 46 MiB limit."}
     var reader=JSON.new()
     if reader.parse(file.get_as_text())!=OK: return {"error":"Map contains invalid JSON."}
     var raw=reader.data
-    if not raw is Dictionary or raw.get("format")!="Breakwater" or raw.get("version")!=1:
-        return {"error":"Choose a Breakwater map in version 1 format."}
+    if not raw is Dictionary or raw.get("format")!="Breakwater" or not Obj.integer(raw.get("version"),1,2):
+        return {"error":"Choose a version 1 or 2 Breakwater map."}
+    var types=Obj.defaults()
+    if raw.version==2:
+        var result=Obj.read(raw)
+        if result.has("error"): return result
+        types=result.types
     var tiles=decode_rows(raw.get("terrain"),5)
     var props=decode_rows(raw.get("decoration"),4)
     if not tiles or not props: return {"error":"Invalid terrain or scenery grid."}
@@ -140,15 +153,16 @@ static func read_map(path):
             if typeof(v) not in [TYPE_FLOAT,TYPE_INT] or not is_finite(v) or v<0 or v>44 or int(v)!=v:
                 return {"error":"Invalid unit value."}
             u.append(int(v))
-        if u[0]>4 or u[1]>2 or (u[0]==4)!=(u[1]==0) or not inside(pos(u)):
+        if (u[0]!=4 and not types.has(u[0])) or (raw.version==1 and u[0]>4) or u[1]>2 or (u[0]==4)!=(u[1]==0) or not inside(pos(u)):
             return {"error":"Unknown unit, team or cell."}
         units.append(u)
-    return {"data":{"tiles":tiles,"props":props,"units":units}}
+    return {"data":{"types":types,"tiles":tiles,"props":props,"units":units}}
 
 # Transfer horizontal runs through the local extension. Only PLAY replaces the simulation.
 static func launch(d):
     if issue(d): return {}
     BreakwaterSim.dispatch(BEGIN,0,0,0,0)
+    Obj.submit(d.types)
     for y in H:
         var first=0
         for end in range(1,W+1):

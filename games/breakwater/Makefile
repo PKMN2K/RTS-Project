@@ -47,7 +47,11 @@ check: linux test
 	grep 'BREAKWATER PASS' build/breakwater/models.log
 	$(GODOT) --headless --path $(BW)/godot --quit-after 60 --script ../tests/world.gd > build/breakwater/world.log 2>&1
 	grep 'BREAKWATER PASS' build/breakwater/world.log
-	! grep -E 'SCRIPT ERROR|^ERROR:' build/breakwater/match.log build/breakwater/controls.log build/breakwater/models.log build/breakwater/world.log
+	$(GODOT) --headless --path $(BW)/godot --quit-after 60 --script ../tests/objects.gd > build/breakwater/objects.log 2>&1
+	grep 'BREAKWATER PASS' build/breakwater/objects.log
+	$(GODOT) --headless --path $(BW)/godot --quit-after 165 --script ../tests/inspector.gd > build/breakwater/inspector.log 2>&1
+	grep 'BREAKWATER PASS' build/breakwater/inspector.log
+	! grep -E 'SCRIPT ERROR|^ERROR:' $(addprefix build/breakwater/,match.log controls.log models.log world.log objects.log inspector.log)
 
 # Keep model sources loose in exports. A mapper can edit them without a PCK rebuild.
 .PHONY: export-linux export-windows
@@ -56,11 +60,11 @@ export-linux: linux
 	$(GODOT) --headless --path $(BW)/godot --import
 	$(GODOT) --headless --path $(BW)/godot --export-release Linux "$(CURDIR)/build/breakwater/linux/Breakwater"
 	cp -R $(BW)/models build/breakwater/linux/
-	cp $(BW)/World-Editor.sh $(BW)/examples/Twin-Inlet.bwmap build/breakwater/linux/
-	chmod +x build/breakwater/linux/World-Editor.sh
+	cp $(BW)/World-Editor.sh $(BW)/Object-Editor.sh $(BW)/examples/* build/breakwater/linux/
+	chmod +x build/breakwater/linux/World-Editor.sh build/breakwater/linux/Object-Editor.sh
 export-windows: windows
 	mkdir -p build/breakwater/windows
 	$(GODOT) --headless --path $(BW)/godot --import
 	$(GODOT) --headless --path $(BW)/godot --export-release Windows "$(CURDIR)/build/breakwater/windows/Breakwater.exe"
 	cp -R $(BW)/models build/breakwater/windows/
-	cp $(BW)/World-Editor.cmd $(BW)/examples/Twin-Inlet.bwmap build/breakwater/windows/
+	cp $(BW)/World-Editor.cmd $(BW)/Object-Editor.cmd $(BW)/examples/* build/breakwater/windows/

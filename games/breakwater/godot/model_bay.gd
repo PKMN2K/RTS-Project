@@ -135,7 +135,7 @@ func _process(dt):
 func dropped(files):
     if game.m.winner or game.editor.opened: return
     for path in files:
-        if path.get_extension().to_lower()=="bwmap": return
+        if path.get_extension().to_lower() in ["bwmap","bwobject"]: return
     open()
     for filename in files:
         if filename.get_extension().to_lower()=="m3":
@@ -170,11 +170,14 @@ func apply():
     game.catalog.set_choice(kind,model,factor,turns)
     var saved=game.catalog.save()
     for unit in game.units.values():
-        if unit.kind==kind: unit.dress(game.catalog)
+        if game.catalog.slot(unit.spec)==kind: unit.dress(game.catalog)
     game.hud.portraits_update()
     close()
     game.audio.play("order")
-    game.announce(C.NAMES[kind]+"    •    "+game.catalog.active[kind].path.get_file() if saved else "Applied for this session only. Could not save settings.")
+    # Name the chosen model even when a map overrides the local skin for this slot.
+    var notice=C.NAMES[kind]+"    •    "+game.catalog.active[kind].path.get_file()
+    if game.active_map: notice+="    •    Map overrides stay in place"
+    game.announce(notice if saved else "Applied for this session only. Could not save settings.")
 
 func act(name):
     match name:
