@@ -2,6 +2,8 @@
 
 ![Sunwing in the Object Editor with editable weapons, movement, production and M3 preview](objects.jpg)
 
+[Watch the 20-second walkthrough](object-editor.mp4) to see both inspectors, map placement and production in the test match.
+
 ## Train your first custom fighter
 
 1. Extract the entire package and run **Object-Editor.cmd** on Windows or **./Object-Editor.sh** on Linux. This opens a working copy of [Sunwing](../../../games/breakwater/examples/Sunwing.bwmap). From an existing map, press **F4** or click **Objects**. Double-click a type in the Units palette to edit it.
