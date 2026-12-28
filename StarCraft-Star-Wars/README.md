@@ -15,3 +15,7 @@ This project keeps the game export in [Assets](Assets/) and the editable work an
 Extract the viewer before opening it in a modern WebGL 2 browser. Pause to hold a pose while the camera orbits. Drag to set the angle or use the top, rear, side and underside buttons. Choose Flight and enable High burn with Shields off for unshielded boost.
 
 See the [asset guide](../docs/games/starcraft-star-wars/README.md) for installation, clip selection and archive verification. [SHA256SUMS](SHA256SUMS) lists the hashes of the encrypted downloads.
+
+## Luke Skywalker V3.6
+
+[Download the complete work in progress](WIP-Assets/Luke-v3.6/). This encrypted ZIP comes in six parts. Save them together, then open the first part in 7-Zip. The package includes the editable unit and portrait, both M3 exports, 16 textures, export tools, upgrade options and the full animation comparison.
