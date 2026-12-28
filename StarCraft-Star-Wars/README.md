@@ -2,6 +2,16 @@
 
 This project keeps the game export in [Assets](Assets/) and the editable work and previews in [WIP-Assets](WIP-Assets/). The archives are independent. Download the one you need and extract it locally with a ZIP reader that supports AES-256. The project password is shared separately.
 
+## Twi’lek X-wing pilot
+
+[Open the pilot portrait folder](WIP-Assets/XWing-Pilot/) for installation notes, animation timing and separate encrypted downloads. The pilot and cockpit together match Luke’s 6,110-triangle portrait budget.
+
+| Download | Contents |
+| --- | --- |
+| [SC2 portrait](WIP-Assets/XWing-Pilot/XWing-Pilot-M3.zip) | Animated portrait M3, seven DDS maps and an optional static portrait |
+| [Blender source](WIP-Assets/XWing-Pilot/XWing-Pilot-Blender.zip) | Packed Blender scene and M3 export helper |
+| [Fixed-camera preview](WIP-Assets/XWing-Pilot/XWing-Pilot-Preview.zip) | Four animation chapters and two stills |
+
 ## RZ-1 A-wing v2
 
 | Download | Contents |
