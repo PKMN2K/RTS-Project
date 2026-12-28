@@ -1,0 +1,10 @@
+# Keep decrypted payloads, local notes and editor backups out of this branch.
+*
+!.gitignore
+!.gitattributes
+!README.md
+!SHA256SUMS
+!Assets/
+!WIP-Assets/
+!Assets/*.zip
+!WIP-Assets/*.zip
