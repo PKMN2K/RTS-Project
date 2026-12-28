@@ -16,6 +16,16 @@ Extract the viewer before opening it in a modern WebGL 2 browser. Pause to hold 
 
 See the [asset guide](../docs/games/starcraft-star-wars/README.md) for installation, clip selection and archive verification. [SHA256SUMS](SHA256SUMS) lists the hashes of the encrypted downloads.
 
+## Luke Skywalker portrait V3.7
+
+The [fixed-camera portrait](WIP-Assets/Luke-v3.7/) replaces the portrait in V3.6. Keep the V3.6 combat model. Each download is an independent encrypted ZIP.
+
+| Download | Contents |
+| --- | --- |
+| [Fixed-camera preview](WIP-Assets/Luke-v3.7/Luke-Portrait-Preview-v3.7.zip) | 13-second MP4 with four chapters, plus two PNG stills |
+| [SC2 portrait](WIP-Assets/Luke-v3.7/Luke-Portrait-M3-v3.7.zip) | M3 with nine texture maps and an optional static DDS |
+| [Blender source](WIP-Assets/Luke-v3.7/Luke-Portrait-Blender-v3.7.zip) | Packed Blender 4.3 file and M3 export helper |
+
 ## Luke Skywalker V3.6
 
 [Download the complete work in progress](WIP-Assets/Luke-v3.6/). This encrypted ZIP comes in six parts. Save them together, then open the first part in 7-Zip. The package includes the editable unit and portrait, both M3 exports, 16 textures, export tools, upgrade options and the full animation comparison.
