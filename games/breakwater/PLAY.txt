@@ -7,6 +7,33 @@ library together with the models folder. Launch Breakwater.exe on Windows or run
 run chmod +x Breakwater first. An OpenGL 3.3-capable GPU is recommended.
 No installed game, game data, network connection or editor is required.
 
+WEAPONS AND ABILITIES
+
+Run Weapons-Editor.cmd or ./Weapons-Editor.sh to open Stormwatch.
+F6 opens the combat editor from a match, the World Editor or Objects.
+F4 switches to Objects and keeps the current edits. F5 tests them.
+
+1. Try the Helix cannon. Set damage, delay, range and splash. Projectile
+   opens the width, trail and arc controls. Beam hits immediately. Bolt,
+   mortar and missile take time to arrive. Preview shows the selected type.
+2. In Abilities, select a power and choose the type to equip on the right.
+   Assign a Z, X or C slot. Click an occupied name to edit it. The cross
+   clears a slot. Swap keeps both powers. A unit can use one primary weapon
+   and up to three active powers. Capacity and recovery belong to the type.
+3. Apply to map records one undo step. Ctrl+S saves the map. Each definition
+   is shared across all types using it. Duplicate before changing only one.
+   The number beside the name counts linked types. Copy and Paste also work
+   across maps. Export type from F4 to share the full loadout.
+4. Press F5. In Stormwatch the Halcyon starts selected. Press X to shield
+   it. Press Z and click between the red tanks below the relay to strike
+   them. Press C to push nearby enemies away. Esc or right-click cancels
+   targeting. Click the blue Sentinel near the lower left to use repair
+   or stasis. Tab then Q trains another Halcyon while the Sentinel stands.
+5. The card above the squad shows which unit will cast, how much energy it
+   has and how long each power must recharge. Empty casts spend nothing.
+   The wave opponent fires weapons automatically. Active powers are manual.
+   F3 returns to the map and F6 returns to the combat editor.
+
 OBJECT EDITOR
 
 Run Object-Editor.cmd on Windows or ./Object-Editor.sh on Linux to open a
@@ -59,8 +86,8 @@ Ctrl + S / Ctrl + Shift + S    Save / Save as
 Ctrl + O / Ctrl + N      Open / new map
 
 Save a .bwmap and share it with another player. Drag that file onto
-the game to open it. Save As lets you keep variations. Earlier version 1
-maps open here. New saves use version 2 and require this editor or newer.
+the game to open it. Save As lets you keep variations. Version 1 and 2 maps
+open here. New maps use version 3 and need this editor or newer.
 Water and cliffs stop tanks. Bridges, roads, grass and sand are passable.
 Scenery is decorative. Leave a 5 by 5 patch of passable ground around
 each core and the relay, and 3 by 3 around tanks. Aircraft can start

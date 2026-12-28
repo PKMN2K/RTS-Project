@@ -1,7 +1,7 @@
 extends Node
 ## Original synthesized interface, engine and impact cues, created once at launch.
 var clips={}
-var notes={"select":[630],"order":[391,587],"spawn":[440,554,659],"error":[180,124],
+var notes={"power":[392,587,784,988],"select":[630],"order":[391,587],"spawn":[440,554,659],"error":[180,124],
     "win":[293,370,440,587,740,880],"lose":[330,264,220,164],"relay":[554,659,880]}
 var mute=false
 var last_shot=-1
@@ -9,11 +9,11 @@ var rng=RandomNumberGenerator.new()
 
 func _ready():
     rng.seed=232
-    for key in ["select","order","spawn","fire","burst","win","lose","error","relay"]:
+    for key in ["power","select","order","spawn","fire","burst","win","lose","error","relay"]:
         var clip=AudioStreamWAV.new()
         clip.mix_rate=22050
         clip.format=AudioStreamWAV.FORMAT_16_BITS
-        var frames={"select":.08,"order":.16,"spawn":.33,"fire":.23,"burst":.55,"win":1.48,"lose":1.4,"error":.16,"relay":.61}[key]
+        var frames={"power":.35,"select":.08,"order":.16,"spawn":.33,"fire":.23,"burst":.55,"win":1.48,"lose":1.4,"error":.16,"relay":.61}[key]
         var n=int(clip.mix_rate*frames)
         var pcm=PackedByteArray()
         pcm.resize(n*2)

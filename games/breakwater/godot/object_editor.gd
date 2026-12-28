@@ -18,6 +18,7 @@ const DETAIL={
     "income":"Extra alloy each second for every surviving copy owned by the player.",
     "scale":"Visual size relative to this template. Collision uses the footprint."
 }
+var armory=preload("res://armory_editor.gd").new()
 var ed
 var catalog
 var preview=Bay.new()
@@ -34,6 +35,7 @@ var transfer
 var clipboard={}
 var ask
 var types={}
+var book={}
 var selected=1
 var filter=0
 var icon_labels={}
@@ -81,10 +83,13 @@ func link(editor):
     ask.dialog_text="The map will keep its previous object definitions."
     ask.ok_button_text="Discard changes"
     ask.confirmed.connect(finish)
+    add_child(armory)
+    armory.setup(self)
     add_child(ask)
 
 func begin(k):
     types=ed.doc.types.duplicate(true)
+    book=ed.doc.book.duplicate(true)
     filter=0
     search.clear()
     selected=k
@@ -100,6 +105,7 @@ func begin(k):
     report(HELP)
 
 func finish():
+    if armory.visible: armory.dismiss()
     get_viewport().gui_release_focus()
     preview.opened=false
     preview.rotating=false
@@ -111,6 +117,7 @@ func finish():
     set_process_input(false)
     hide()
     types={}
+    book={}
     empty(fields)
     empty(visual)
     empty(list)
@@ -120,20 +127,20 @@ func finish():
     ed.game.hud.queue_redraw()
 
 func cancel():
-    if ed.doc.types==types: finish()
+    if ed.doc.types==types and ed.doc.book==book: finish()
     else: ask.popup_centered()
 
 func leave_for_quit():
     if dialog_open(): return false
-    return apply_changes(false)
+    return armory.commit(false) if armory.visible else apply_changes(false)
 
 func apply_changes(placing):
     get_viewport().gui_release_focus()
-    var err=Obj.problem(types)
+    var err=Obj.problem(types,book)
     if err:
         report(err,Red)
         return false
-    ed.import_types(types,selected,placing)
+    ed.import_types(types,selected,placing,book)
     finish()
     return true
 
@@ -141,12 +148,13 @@ func play():
     if apply_changes(false): ed.play()
 
 func _input(event):
-    if not visible or dialog_open(): return
+    if not visible or armory.visible or dialog_open(): return
     if event is InputEventKey and event.pressed and not event.echo:
         match event.keycode:
             KEY_ESCAPE: cancel()
             KEY_F4: apply_changes(false)
             KEY_F5: play()
+            KEY_F6: armory.begin()
             KEY_C,KEY_V:
                 if not (event.ctrl_pressed or event.meta_pressed) or get_viewport().gui_get_focus_owner() is LineEdit: return
                 if event.keycode==KEY_C: copy_type()
@@ -252,16 +260,16 @@ func reveal(item):
 
 func headline():
     var n=ed.doc.units.filter(func(u):return u[0]==selected).size()
-    caption_bar.text=ed.title.left(36)+"     /     %d placed on map"%n+("     •     Unapplied edits" if types!=ed.doc.types else "")
+    caption_bar.text=ed.title.left(36)+"     /     %d placed on map"%n+("     •     Unapplied edits" if types!=ed.doc.types or book!=ed.doc.book else "")
 
 func create_type(base):
-    var src=Obj.templates[base].duplicate()
+    var src=Obj.templates[base].duplicate(true)
     src.name="New building" if Obj.building(src) else "New unit"
     insert(src)
 
 func duplicate_current():
     get_viewport().gui_release_focus()
-    insert(types[selected].duplicate())
+    insert(types[selected].duplicate(true))
 
 func insert(src):
     var k=Obj.free_id(types)
@@ -295,7 +303,7 @@ func remove_type():
 
 func restore():
     var old=types[selected]
-    var src=Obj.templates[old.base].duplicate()
+    var src=Obj.templates[old.base].duplicate(true)
     if selected>=Obj.FIRST: src.name=old.name
     elif not Obj.available(types,src.name,selected): src.name=old.name
     types[selected]=src
@@ -411,7 +419,22 @@ func inspector():
             func(i): change_field(i+1,"footprint"),"Walkable area needed for placement. Also changes collision and model size.")
     else:
         dropdown("movement","Movement",["Ground","Air"],int(p.height>0),381,135,164,movement,"Switch between ground movement and flight without changing the model.")
-    heading("WEAPON",215)
+    button(fields,"armory","Weapons & abilities    F6",Rect2(22,207,232,36),armory.begin,"Edit projectiles and equip up to three abilities")
+    var n=3-p.slots.count(0)
+    if n: caption(fields,"%d / 3 powers"%n,Rect2(264,207,113,36),15,Mint,true)
+    if p.weapon:
+        var w=book[p.weapon]
+        caption(fields,"Shared weapon",Rect2(381,207,164,36),15,Dim,true)
+        caption(fields,w.name,Rect2(22,252,505,27),19,Mint,true)
+        caption(fields,gun_info(w),Rect2(22,279,518,31),16,Text)
+    else: local_weapon(p)
+    if building: structure_fields(p)
+    else: vehicle_fields(p)
+
+func gun_info(w):
+    return "%s    •    %s damage    •    %s range    •    %s s cooldown"%[Obj.TARGETS[w.targets],w.damage,Obj.Gear.value(w,"reach"),Obj.Gear.value(w,"delay")]
+
+func local_weapon(p):
     choice(fields,"targets",Obj.TARGETS,p.targets,Rect2(381,207,164,36),func(i): change_field(i,"targets"),"Limit what the weapon can hit or disable it entirely")
     if p.targets:
         number(fields,"damage","Damage",22,246,164,1)
@@ -419,8 +442,6 @@ func inspector():
         number(fields,"delay","Cooldown (s)",381,246,164,1)
     else:
         caption(fields,"Unarmed objects cannot attack or return fire.",Rect2(22,256,518,39),17,Dim)
-    if building: structure_fields(p)
-    else: vehicle_fields(p)
 
 func vehicle_fields(p):
     heading("MOVEMENT",326)
@@ -554,6 +575,7 @@ func browse():
 
 func dropped(files):
     if dialog_open(): return
+    if armory.visible: armory.back()
     for file in files:
         if file.get_extension().to_lower()=="bwobject":
             load_type(file)
@@ -571,7 +593,7 @@ func import_model(file):
     var p=types[selected]
     var prior=p.model
     p.model=model
-    var err=Obj.problem(types)
+    var err=Obj.problem(types,book)
     if err:
         p.model=prior
         report(err,Red)
@@ -584,11 +606,11 @@ func dialog_open(): return ask.visible or (picker and picker.visible) or (transf
 
 func copy_type():
     get_viewport().gui_release_focus()
-    var err=Obj.problem(types)
+    var err=Obj.problem(types,book)
     if err:
         report(err,Red)
         return
-    clipboard=Obj.collect(types,selected)
+    clipboard=Obj.collect(types,selected,book)
     controls.paste.disabled=false
     report("Copied "+types[selected].name+". Paste here or open a different map first.",Mint)
 
@@ -596,11 +618,12 @@ func paste_type(subset={}):
     get_viewport().gui_release_focus()
     if not subset: subset=clipboard
     if not subset: return
-    var result=Obj.merge(types,subset)
+    var result=Obj.merge(types,subset,book)
     if result.has("error"):
         report(result.error,Red)
         return
     types=result.types
+    book=result.book
     filter=0
     search.clear()
     display(result.id)
@@ -623,12 +646,12 @@ func choose_file(writing):
     transfer.popup_centered_ratio(.75)
 
 func save_type(path):
-    var err=Obj.problem(types)
+    var err=Obj.problem(types,book)
     if err:
         report(err,Red)
         return
     if path.get_extension().to_lower()!="bwobject": path+=".bwobject"
-    var data=Obj.encode_type(Obj.collect(types,selected))
+    var data=Obj.encode_type(Obj.collect(types,selected,book))
     err=ed.Map.save_document(path,data)
     if err: report(err,Red)
     else: report("Exported "+path.get_file(),Mint)
@@ -636,4 +659,4 @@ func save_type(path):
 func load_type(path):
     var result=Obj.load_type(path)
     if result.has("error"): report(result.error,Red)
-    else: paste_type(result.types)
+    else: paste_type(result)

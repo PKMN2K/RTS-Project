@@ -1,5 +1,5 @@
 extends RefCounted
-## Version 2 adds map-local types and embedded assets. Tiles are centered on half-integer world coordinates.
+## Version 3 adds reusable weapons and powers. Tiles are centered on half-integer world coordinates.
 const Obj=preload("res://objects.gd")
 const W=44
 const H=22
@@ -21,7 +21,7 @@ static func relay(d):
     return Vector3.ZERO
 
 static func create(starter=true):
-    var d={"types":Obj.defaults(),"tiles":[],"props":[],"units":[[0,1,5,10],[0,2,38,10],[4,0,22,10]]}
+    var d={"types":Obj.defaults(),"book":Obj.Gear.presets(),"tiles":[],"props":[],"units":[[0,1,5,10],[0,2,38,10],[4,0,22,10]]}
     for y in H:
         var row=[]
         var decor=[]
@@ -53,7 +53,7 @@ static func create(starter=true):
 
 # A draft may temporarily be unplayable. Save it and explain the first conflict before Test.
 static func issue(d):
-    var err=Obj.problem(d.types)
+    var err=Obj.problem(d.types,d.book)
     if err: return err
     var counts=[0,0,0]
     var fixed=[0,0,0]
@@ -89,14 +89,14 @@ static func write_rows(rows):
     return encoded
 
 static func encode(d):
-    var raw=Obj.write(d.types)
-    raw.merge({"format":"Breakwater","version":2,"terrain":write_rows(d.tiles),
+    var raw=Obj.write(d.types,d.book)
+    raw.merge({"format":"Breakwater","version":3,"terrain":write_rows(d.tiles),
         "decoration":write_rows(d.props),"units":d.units})
     return JSON.stringify(raw,"\t")
 
 # Stage beside the destination so a failed write cannot truncate the previous revision.
 static func save_map(path,d):
-    var problem=Obj.problem(d.types)
+    var problem=Obj.problem(d.types,d.book)
     if problem: return problem
     return save_document(path,encode(d))
 
@@ -134,13 +134,15 @@ static func read_map(path):
     var reader=JSON.new()
     if reader.parse(file.get_as_text())!=OK: return {"error":"Map contains invalid JSON."}
     var raw=reader.data
-    if not raw is Dictionary or raw.get("format")!="Breakwater" or not Obj.integer(raw.get("version"),1,2):
-        return {"error":"Choose a version 1 or 2 Breakwater map."}
+    if not raw is Dictionary or raw.get("format")!="Breakwater" or not Obj.integer(raw.get("version"),1,3):
+        return {"error":"Choose a version 1, 2 or 3 Breakwater map."}
     var types=Obj.defaults()
-    if raw.version==2:
+    var book=Obj.Gear.presets()
+    if raw.version>=2:
         var result=Obj.read(raw)
         if result.has("error"): return result
         types=result.types
+        book=result.book
     var tiles=decode_rows(raw.get("terrain"),5)
     var props=decode_rows(raw.get("decoration"),4)
     if not tiles or not props: return {"error":"Invalid terrain or scenery grid."}
@@ -156,13 +158,13 @@ static func read_map(path):
         if (u[0]!=4 and not types.has(u[0])) or (raw.version==1 and u[0]>4) or u[1]>2 or (u[0]==4)!=(u[1]==0) or not inside(pos(u)):
             return {"error":"Unknown unit, team or cell."}
         units.append(u)
-    return {"data":{"types":types,"tiles":tiles,"props":props,"units":units}}
+    return {"data":{"types":types,"book":book,"tiles":tiles,"props":props,"units":units}}
 
 # Transfer horizontal runs through the local extension. Only PLAY replaces the simulation.
 static func launch(d):
     if issue(d): return {}
     BreakwaterSim.dispatch(BEGIN,0,0,0,0)
-    Obj.submit(d.types)
+    Obj.submit(d.types,d.book)
     for y in H:
         var first=0
         for end in range(1,W+1):

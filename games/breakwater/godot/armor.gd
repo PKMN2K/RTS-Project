@@ -21,6 +21,11 @@ var selection
 var shade
 var actor
 var fire_time=0.
+var energy=0
+var shield=0
+var frozen=0
+var boosted=0
+var cooldown=[0,0,0]
 
 func set_up(row,catalog,definition={}):
     spec=definition
@@ -81,8 +86,13 @@ func dress(catalog):
     actor.play("Stand")
     fire_time=0.
 
-func receive(row):
-    last=goal
+func receive(row,cast=false):
+    energy=int(row[12])
+    shield=int(row[13])
+    frozen=int(row[14])
+    boosted=int(row[15])
+    for i in 3: cooldown[i]=int(row[i+17])
+    if not cast: last=goal
     goal=Vector3(row[4],row[11],row[5])*.01
     aim=-row[6]*.001
     hp=int(row[7])
@@ -109,4 +119,4 @@ func animate(dt,alpha,selected):
         shade.rotation.y=chassis.rotation.y
     fire_time-=dt
     if fire_time<=0: actor.play("Walk" if moving else "Stand")
-    actor.advance(dt)
+    if not frozen: actor.advance(dt)

@@ -2,6 +2,10 @@
 
 A standalone real-time strategy prototype in this OpenRealm fork. Command tanks and aircraft, contest the relay and destroy the red core. Godot 4.8 renders the island and handles input and audio. OpenRealm's native C code runs movement, routing, unit orders and combat. **No Warcraft III or other retail game files are required.**
 
+Open the [Weapons and Abilities Editor](docs/games/breakwater/weapons.md) with **F6** to build shared weapons and give a unit or building up to three active powers. Launch **Weapons-Editor.cmd** or **./Weapons-Editor.sh** for Stormwatch. Press **F5** to play, **X** for a shield, **Z** and click for lightning, or **C** to push enemies back. [Watch the 15-second walkthrough](docs/games/breakwater/stormwatch.mp4).
+
+![Helix cannon settings and Halcyon abilities in Stormwatch](docs/games/breakwater/weapons.jpg)
+
 Run **Object-Editor.cmd** or **./Object-Editor.sh** to try the [Object Editor](docs/games/breakwater/objects.md) with an editable fighter and its production building. Press **F4** from any map. Duplicate a type, tune its weapon or flight, assign an M3, then place and test it. Share a unit with its textures and factory as a single `.bwobject` file.
 
 ![Sunwing fighter, unit properties and live M3 preview](docs/games/breakwater/objects.jpg)

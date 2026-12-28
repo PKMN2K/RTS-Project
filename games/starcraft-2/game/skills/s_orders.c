@@ -135,7 +135,8 @@ void SC2_RunOrders(edict_t *unit) {
             else unit->s.angle=face;
             SC2_SetUnitAnimation(unit,"Attack");
             unit->order.next_attack=gi.GetTime()+(uint32_t)(weapon.period*1000);
-            SC2_WeaponDamage(unit,target,&weapon);
+            if (sc2_level.launch) sc2_level.launch(unit,target,&weapon);
+            else SC2_WeaponDamage(unit,target,&weapon);
             if (target->inuse && SC2_UnitAlive(&target->unit) && !target->order.kind && SC2_HUD_CommandEnabled(target,"attack,Execute")) {
                 target->order.kind=SC2_ORDER_ATTACK; target->order.target=unit->s.number;
                 target->order.destination=unit->s.origin2;

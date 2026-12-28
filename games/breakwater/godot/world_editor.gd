@@ -105,18 +105,19 @@ func open():
     camera()
     game.hud.queue_redraw()
 
-func start_objects():
+func start_objects(combat=false):
     open()
     var root=ProjectSettings.globalize_path("res://../examples") if OS.has_feature("editor") else OS.get_executable_path().get_base_dir()
-    var sample=Map.read_map(root.path_join("Sunwing.bwmap"))
+    var sample_name="Stormwatch" if combat else "Sunwing"
+    var sample=Map.read_map(root.path_join(sample_name+".bwmap"))
     if sample.has("error"):
         push_error(sample.error)
         inform(sample.error)
         return
     # Open an untitled working copy so Save never writes over the tutorial file by accident.
-    install(sample.data,"","Sunwing")
+    install(sample.data,"",sample_name)
     kind=6 if doc.types.has(6) else 3
-    act("objects")
+    act("armory" if combat else "objects")
 
 func close():
     finish_stroke()
@@ -194,11 +195,12 @@ func update_palette():
     palette_page=options.find(kind)/6
     game.hud.portraits_update(doc.types)
 
-func import_types(types,chosen,placing):
+func import_types(types,chosen,placing,book):
     finish_stroke()
-    if doc.types!=types:
+    if doc.types!=types or doc.book!=book:
         prior=doc.duplicate(true)
         doc.types=types
+        doc.book=book
         finish_stroke()
         show_units()
     kind=chosen
@@ -336,9 +338,10 @@ func act(id,confirmed=false):
         "stock":
             close()
             game.stock_match()
-        "objects","objects_inline":
+        "objects","objects_inline","armory":
             panning=false
             objects.begin(kind if kind!=4 else 1)
+            if id=="armory": objects.armory.begin()
         "next_units","prev_units":
             palette_page=posmod(palette_page+(1 if id=="next_units" else -1),ceili(options.size()/6.))
         "terrain","units","decor": tab=id
@@ -499,7 +502,7 @@ func handle(e):
             var commands={KEY_Z:"redo" if e.shift_pressed else "undo",KEY_Y:"redo",KEY_S:"save_as" if e.shift_pressed else "save",KEY_O:"open",KEY_N:"new"}
             if commands.has(k): act(commands[k])
         else:
-            var commands={KEY_F3:"close",KEY_F4:"objects",KEY_ESCAPE:"close",KEY_F5:"play",KEY_G:"grid",KEY_P:"paths",
+            var commands={KEY_F3:"close",KEY_F4:"objects",KEY_F6:"armory",KEY_ESCAPE:"close",KEY_F5:"play",KEY_G:"grid",KEY_P:"paths",
                 KEY_HOME:"fit",KEY_1:"terrain",KEY_2:"units",KEY_3:"decor",KEY_B:"bucket",KEY_M:"mirror"}
             if commands.has(k): act(commands[k])
         return

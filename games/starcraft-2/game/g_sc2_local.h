@@ -73,6 +73,9 @@ typedef struct {
 typedef struct {
     jass_t *vm;
     bool   scriptsStarted;
+    /* Optional local game rules. Default hosts resolve the hit immediately against life. */
+    void (*launch)(edict_t *,edict_t *,sc2WeaponPresentation_t const *);
+    float (*absorb)(edict_t *,float);
     uint32_t selection_dirty; /* player bits whose selection a Galaxy script changed this frame */
     float  cinefade;       /* 0=clear … 1=fully black (written to client ps.cinefade) */
     bool   cinematic;      /* true while cinematic bars/overlay is active */

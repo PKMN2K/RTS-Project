@@ -65,7 +65,14 @@ bool SC2_MapWeaponPresentation(cstring_t id,sc2WeaponPresentation_t *out) {
     blueprint_t const *p=plan(id);
     if (!p) return false;
     *out=(sc2WeaponPresentation_t){.range=p->reach*.01f,.period=p->delay*.1f,.effect_count=1};
-    out->effects[0].amount=p->damage;
+    sc2DamageEffect_t *hit=out->effects;
+    hit->amount=p->damage;
+    if (p->blast) {
+        hit->area_count=1;
+        hit->areas[0]=(sc2DamageArea_t){p->blast*.01f,p->falloff*.01f};
+        hit->required=1ull<<4; /* Enemies only. Apply the weapon's layer mask to splash as well. */
+        hit->excluded=(p->targets&1 ? 0 : BZ_GROUND) | (p->targets&2 ? 0 : BZ_AIR);
+    }
     return true;
 }
 bool SC2_MapUnitPresentation(cstring_t id,sc2UnitPresentation_t *out) {
@@ -85,7 +92,6 @@ bool SC2_HUD_CommandEnabled(edict_t const *ent,cstring_t cmd) {
 /* Receive actual damage events, including lethal hits. No speculative client projectiles. */
 void galaxy_combat_damage(jass_t *vm,void *source,void *target,float damage,bool died) {
     edict_t *src=source,*dst=target;
-    match.units[src->s.number].victim=dst->s.number;
     if (!died) return;
     dst->move.mobile=false;
     if (!match.units[dst->s.number].kind) match.winner=src->s.player;
@@ -130,6 +136,8 @@ static int spawn(int team,int kind,vec2_t pos) {
     sc2MapObject_t obj={.id=id,.radius=p->radius};
     strlcpy(obj.name,p->id,sizeof(obj.name));
     obj.unit_properties[0]=obj.unit_properties[2]=p->hp;
+    obj.unit_properties[4]=obj.unit_properties[6]=p->energy;
+    obj.unit_properties[7]=p->regen;
     obj.unit_properties[19]=p->height*.01f;
     obj.unit_properties[20]=p->speed*.01f;
     SC2_UnitInit(ent,&obj);
@@ -216,6 +224,7 @@ static void init_match(void) {
     memset(transit,0,sizeof(transit));
     memset(sc2_waypoints,0,sizeof(sc2_waypoints));
     memset(&sc2_level,0,sizeof(sc2_level));
+    bw_combat_init(&match);
     sc2_edicts[0].client=&local;
     globals.num_edicts=1;
     gi.ClearWorld();
@@ -390,7 +399,10 @@ static void run_frame(void) {
         match.left=match.queued ? plans[match.queue[0]].ticks : 0;
     }
     run_bot();
+    bw_flights();
+    if (match.winner) return;
     SC2_StepUnits();
+    bw_status();
     separate_aircraft();
     update_relay();
 }
@@ -399,8 +411,9 @@ void bw_shutdown(void) { CM_SetupPathMap(0,0,NULL); }
 
 bwState_t const *bw_dispatch(bwInput_t const *in) {
     match.result=BW_OK;
-    for (int i=1;i<globals.num_edicts;i++) match.units[i].victim=0;
-    if ((in->op>=BW_BEGIN && in->op<=BW_PLACE) || in->op==BW_DEFINE || in->op==BW_PROPERTY) {
+    match.affected=0;
+    for (int i=1;i<globals.num_edicts;i++) match.units[i].victim=match.units[i].travel=0;
+    if ((in->op>=BW_BEGIN && in->op<=BW_PLACE) || in->op==BW_DEFINE || in->op==BW_PROPERTY || in->op==BW_POWER) {
         match.result=bw_edit(in);
         return &match;
     }
@@ -416,6 +429,10 @@ bwState_t const *bw_dispatch(bwInput_t const *in) {
     } else if (!match.winner) {
         switch (in->op) {
         case BW_STEP: ge->RunFrame(); break;
+        case BW_CAST:
+            match.result=bw_cast(in);
+            if (match.result==BW_OK) update_income();
+            break;
         case BW_TRAIN: production(in->target); break;
         case BW_CANCEL:
             if (match.queued) match.credits+=plans[match.queue[--match.queued]].cost;
@@ -433,7 +450,9 @@ bwState_t const *bw_dispatch(bwInput_t const *in) {
         v->y=u->s.origin.y;
         v->angle=u->s.angle;
         v->altitude=u->s.origin.z;
-        v->moving=u->move.moving;
+        v->moving=u->move.moving && !v->frozen;
+        v->energy=(int)floorf(u->unit.vitals[1].value+.0001f);
+        v->shield=(int)ceilf(u->unit.vitals[2].value);
         v->hp=(int)ceilf(u->unit.vitals[0].value);
     }
     return &match;

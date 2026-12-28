@@ -1,5 +1,6 @@
 extends Control
 ## Tactical overlay in the same logical canvas as the camera and input events.
+const Combat=preload("res://combat_hud.gd")
 const BOLD=preload("res://fonts/Barlow-Bold.ttf")
 const REG=preload("res://fonts/Barlow-Medium.ttf")
 const PANEL=Color("0c2130f9")
@@ -23,6 +24,7 @@ var presets={}
 var portraits={}
 var portrait_views={}
 var hint=""
+var cast_hint=""
 var m
 var pos
 var map_poly=PackedVector2Array()
@@ -447,6 +449,7 @@ func feedback():
             if t<.7: flash(p,Color("ff932f"),t/.7)
         else:
             draw_arc(p,(6+45*t)*scale_factor,0,TAU,36,Color(c,1-t/.52),2,true)
+    Combat.paint(self)
     if game.dragging:
         var r=Rect2(game.origin,pos-game.origin).abs()
         draw_rect(r,Color("2deaff33"))
@@ -457,7 +460,12 @@ func feedback():
 
 func buttons():
     var text=""
-    if game.mode:
+    var caster=game.caster()
+    if caster: Combat.card(self,caster)
+    if game.mode==game.Gear.CAST:
+        text=cast_hint
+        if game.message_left>0: text=game.messages
+    elif game.mode:
         text="Choose a move destination    •    Esc to cancel" if game.mode==game.MOVE else "Choose an attack destination    •    Esc to cancel"
     elif game.message_left>0: text=game.messages
     elif not game.active: text="Right-click to advance   •   Capture with ground units"
@@ -465,8 +473,9 @@ func buttons():
     if hint: text=hint
     if text:
         var w=REG.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+36
-        box(Rect2(683-w*.5,580,w,32),PANEL,15,Color("547383"))
-        label(text,Vector2(683,602),16,WHITE,false,.5)
+        var y=514 if caster else 580
+        box(Rect2(683-w*.5,y,w,32),PANEL,15,Color("547383"))
+        label(text,Vector2(683,y+22),16,WHITE,false,.5)
 
 func option(id,text,x,y,w,primary=false):
     var r=Rect2(x,y,w,48)
@@ -502,11 +511,13 @@ func dialog():
         ["M   /   H","Move without firing   /   Hold"],
         ["F   /   1   /   2   /   3","All units   /   Select by card on current page"],
         ["Q   /   W   /   E","Train by card   •   Tab changes pages"],
+        ["Z   /   X   /   C","Cast selected powers   •   Esc cancels"],
+        ["F4   /   F6","Objects   /   Weapons and abilities"],
         ["Wheel   /   Middle drag","Zoom   /   Pan   •   Home resets"],
         ["Space   /   F11   /   V","Pause   /   Fullscreen   /   Sound"]]
     for i in rows.size():
-        label(rows[i][0],Vector2(416,332+i*30),16,GOLD)
-        label(rows[i][1],Vector2(627,332+i*30),17,WHITE,false)
+        label(rows[i][0],Vector2(416,326+i*26),16,GOLD)
+        label(rows[i][1],Vector2(627,326+i*26),17,WHITE,false)
     option("resume","Resume",414,553,235,true)
     option("restart","Restart    R",661,553,166)
     option("quit","Quit",839,553,112)
@@ -526,6 +537,8 @@ func _draw():
     if game.bay.opened:
         game.bay.paint(self)
         return
+    # Keep the targeting rings behind the entire command bar, including the caster card.
+    cast_hint=Combat.target(self) if game.mode==game.Gear.CAST else ""
     top()
     minimap()
     selection()

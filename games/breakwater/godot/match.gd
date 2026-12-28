@@ -1,5 +1,6 @@
 extends Node3D
 const MapData=preload("res://map_data.gd")
+const Gear=MapData.Obj.Gear
 const Board=preload("res://map_board.gd")
 const Isle=preload("res://island.gd")
 const Armor=preload("res://armor.gd")
@@ -40,6 +41,10 @@ var messages=""
 var message_left=0.
 var pulses=[]
 var effects=[]
+var flights=[]
+var spells=[]
+var cast_slot=0
+var source_id=0
 var show_help=false
 var hover=0
 
@@ -76,7 +81,8 @@ func _ready():
     bay.connect_to(self)
     add_child(editor)
     editor.connect_to(self)
-    if "--object-editor" in OS.get_cmdline_user_args(): editor.start_objects()
+    if "--weapons-editor" in OS.get_cmdline_user_args(): editor.start_objects(true)
+    elif "--object-editor" in OS.get_cmdline_user_args(): editor.start_objects()
     elif "--world-editor" in OS.get_cmdline_user_args(): editor.open()
     if catalog.warnings:
         push_warning(str(catalog.warnings))
@@ -117,6 +123,9 @@ func restart(initial={}):
     for u in units.values(): u.queue_free()
     units.clear()
     effects.clear()
+    flights.clear()
+    spells.clear()
+    source_id=0
     pulses.clear()
     picked.clear()
     mouse=Vector2(-1,-1)
@@ -132,7 +141,7 @@ func restart(initial={}):
     zoom=FULL
     focus=Vector2.ZERO
     camera_update()
-    roster=active_map.types if active_map else MapData.Obj.defaults()
+    roster=Gear.effective(active_map.types,active_map.book) if active_map else MapData.Obj.defaults()
     var ids=[1,3,2]
     for k in MapData.Obj.keys(roster):
         if k>=MapData.Obj.FIRST and roster[k].speed: ids.append(k)
@@ -166,6 +175,7 @@ func announce(text):
     message_left=2.0
 
 func select_all(sound=true,kind=0):
+    mode=0
     picked.clear()
     for u in units.values():
         if u.team==1 and not u.structure and (not kind or u.kind==kind): picked.append(u.uid)
@@ -182,6 +192,64 @@ func player(id):
 func effect(p,kind,team,dest=Vector3.ZERO):
     effects.append([p,kind,team,0.,dest])
 
+# Mixed selections expose the first caster's card. One command only spends one unit's energy.
+func caster():
+    for id in picked:
+        if units.has(id) and units[id].spec.slots.count(0)<3: return units[id]
+    return null
+
+func prepare_cast(slot):
+    var u=caster()
+    if not u or not u.spec.slots[slot]:
+        announce("Select a unit with a power in this slot")
+        return
+    var a=active_map.book[u.spec.slots[slot]]
+    if u.frozen or u.cooldown[slot] or u.energy<a.cost:
+        announce("In stasis" if u.frozen else "%.1f s remaining"%(u.cooldown[slot]*.1) if u.cooldown[slot] else "Needs %d energy"%a.cost)
+        audio.play("error")
+        return
+    mode=Gear.CAST
+    dragging=false
+    cast_slot=slot
+    source_id=u.uid
+    if a.aim==Gear.SELF: cast_at(Vector2.ZERO,0)
+    else:
+        message_left=0.
+        audio.play("select")
+
+func cast_at(point,id):
+    if not units.has(source_id):
+        mode=0
+        return
+    var u=units[source_id]
+    var a=active_map.book[u.spec.slots[cast_slot]]
+    var x=id if a.aim==Gear.UNIT else roundi(point.x*100)
+    var z=roundi(point.y*100)
+    var before=m
+    m=JSON.parse_string(BreakwaterSim.dispatch(Gear.CAST,1<<source_id,cast_slot,x,z))
+    if m.result:
+        var errors={4:"Choose a valid target",7:"Ability is cooling down",8:"Not enough energy",
+            9:"Target out of range",10:"Caster in stasis",11:"No eligible targets"}
+        announce(errors.get(int(m.result),"Cannot cast here"))
+        audio.play("error")
+        return
+    var center=ground(point)
+    if a.aim==Gear.SELF: center=u.goal
+    elif a.aim==Gear.UNIT: center=units[id].goal
+    var points=[]
+    for k in units:
+        if int(m.affected) & (1<<k): points.append(units[k].goal+Vector3.UP*.7)
+    spells.append([u.goal+Vector3.UP,center,points,0.,a])
+    var clip=u.actor.resolve("Spell")
+    if clip.to_lower().begins_with("spell"):
+        u.actor.play(clip,true)
+        u.fire_time=minf(.9,u.actor.player.current_animation_length)
+    active=true
+    mode=0
+    announce(a.name+"    •    "+str(points.size())+" affected")
+    audio.play("power")
+    receive_snapshot(Gear.CAST,before)
+
 func sync(op,target=0,point=Vector2.ZERO,initial={}):
     var x=roundi(point.x*100)
     var z=roundi(point.y*100)
@@ -195,6 +263,9 @@ func sync(op,target=0,point=Vector2.ZERO,initial={}):
         if op!=CANCEL: active=true
         audio.play("order")
         return true
+    return receive_snapshot(op,before)
+
+func receive_snapshot(op,before):
     # Resolve events before removing casualties. A lethal shot still needs both endpoints.
     for row in m.units:
         var id=int(row[0])
@@ -208,7 +279,7 @@ func sync(op,target=0,point=Vector2.ZERO,initial={}):
             if op!=RESET:
                 effect(u.position,2,u.team)
                 if u.team==1: audio.play("spawn")
-        units[id].receive(row)
+        units[id].receive(row,op==Gear.CAST)
     for row in m.units:
         var id=int(row[0])
         var victim=int(row[10])
@@ -216,7 +287,9 @@ func sync(op,target=0,point=Vector2.ZERO,initial={}):
             var u=units[id]
             var start=u.goal+Vector3.UP*(.87 if u.kind else 2.5)
             var hit=units[victim].goal+Vector3.UP*(.6 if units[victim].kind else 1.6)
-            effect(start,0,u.team,hit)
+            if u.spec.weapon or u.spec.shot or u.spec.blast or u.spec.tint:
+                flights.append([start,hit,u.spec,0.,int(row[16]),victim,units[victim].serial,u.team,int(m.tick)])
+            else: effect(start,0,u.team,hit)
             audio.play("fire")
     for row in m.units:
         if not row[7] and units.has(int(row[0])): remove_unit(int(row[0]))
@@ -234,6 +307,7 @@ func remove_unit(id):
     var u=units[id]
     effect(u.position,1,u.team)
     audio.play("burst")
+    if mode==Gear.CAST and source_id==id: mode=0
     picked.erase(id)
     units.erase(id)
     u.queue_free()
@@ -276,6 +350,9 @@ func train_slot(slot):
     else: sync(TRAIN,k)
 
 func action(name):
+    if name.begins_with("cast"):
+        prepare_cast(int(name.right(1)))
+        return
     if name.begins_with("train_") or name.begins_with("pick_"):
         var slot=pages[page].find(int(name.get_slice("_",1)))
         if slot>=0:
@@ -336,6 +413,7 @@ func select_area(p,shift):
             elif id not in picked: picked.append(id)
         elif id and units[id].structure and units[id].team==1:
             var building=units[id].kind
+            if units[id].spec.slots.count(0)<3: picked=[id]
             var trains=[]
             for k in roster:
                 if roster[k].producer==building: trains.append(roster[k].name)
@@ -354,9 +432,10 @@ func _unhandled_input(e):
     if bay.opened:
         bay.handle(e)
         return
-    if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_F3,KEY_F4]:
+    if e is InputEventKey and e.pressed and not e.echo and e.keycode in [KEY_F3,KEY_F4,KEY_F6]:
         editor.open()
         if e.keycode==KEY_F4: editor.act("objects")
+        if e.keycode==KEY_F6: editor.act("armory")
         return
     if e is InputEventKey and e.pressed and not e.echo and e.keycode==KEY_F2:
         bay.open()
@@ -378,6 +457,10 @@ func _unhandled_input(e):
         elif pause:
             if e.keycode==KEY_R: restart()
         else:
+            var hot=[KEY_Z,KEY_X,KEY_C].find(e.keycode)
+            if hot>=0:
+                prepare_cast(hot)
+                return
             var keys={KEY_TAB:"next_page",KEY_Q:"skiff",KEY_E:"breaker",KEY_W:"kestrel",KEY_3:"air",KEY_F:"all",KEY_1:"light",KEY_2:"heavy",
                 KEY_H:"hold",KEY_A:"advance",KEY_M:"move",KEY_BACKSPACE:"cancel",KEY_V:"audio"}
             if keys.has(e.keycode): action(keys[e.keycode])
@@ -400,6 +483,9 @@ func _unhandled_input(e):
             dragging=false
             select_area(mouse,e.shift_pressed)
         return
+    if mode==Gear.CAST and e.button_index==MOUSE_BUTTON_RIGHT:
+        mode=0
+        return
     var name=hud.at(mouse)
     if name:
         if name=="map":
@@ -416,7 +502,8 @@ func _unhandled_input(e):
     var enemy=id if id and units[id].team==2 else 0
     match e.button_index:
         MOUSE_BUTTON_LEFT:
-            if mode or (enemy and picked): order(world(mouse),enemy)
+            if mode==Gear.CAST: cast_at(world(mouse),id)
+            elif mode or (enemy and picked): order(world(mouse),enemy)
             elif player(id) and e.double_click:
                 for i in pages.size():
                     if units[id].kind in pages[i]: page=i
@@ -453,6 +540,18 @@ func _process(dt):
                 phase-=.1
                 sync(STEP)
         for u in units.values(): u.animate(dt,phase*10,u.uid in picked)
+        for fx in spells: fx[3]+=dt
+        spells=spells.filter(func(f):return f[3]<.66)
+        for f in flights:
+            var target=units.get(f[5])
+            if target and target.serial==f[6]:
+                f[1]=target.position+Vector3.UP*(.6 if target.kind else 1.6)
+            elif m.tick-f[8]<f[4]:
+                f[3]=100.
+                continue
+            if f[4] and f[3]<f[4]*.1: f[3]=(m.tick-f[8])*.1+phase
+            else: f[3]+=dt
+        flights=flights.filter(func(f): return f[3]<f[4]*.1+.29)
         for fx in effects: fx[3]+=dt
         effects=effects.filter(func(f):return f[3]<[.24,.65,.52][f[1]])
         for q in pulses: q[1]+=dt

@@ -29,6 +29,11 @@ static void library(void) {
         bwField_t f=fields[i];
         emit("%s[\"%s\",%d,%d]",i ? "," : "",f.key,f.low,f.high);
     }
+    emit("],\"powers\":[");
+    for (int i=0;i<bw_power_fields;i++) {
+        bwField_t f=power_fields[i];
+        emit("%s[\"%s\",%d,%d]",i ? "," : "",f.key,f.low,f.high);
+    }
     emit("],\"templates\":[");
     for (int k=0;k<BW_STANDARD;k++) {
         blueprint_t const *p=defaults+k;
@@ -48,7 +53,7 @@ char const *bw_snapshot(int const a[5]) {
         return json;
     }
     bwState_t const *s=bw_dispatch(&in);
-    if ((in.op>=BW_BEGIN && in.op<=BW_PLACE) || in.op==BW_DEFINE || in.op==BW_PROPERTY) {
+    if ((in.op>=BW_BEGIN && in.op<=BW_PLACE) || in.op==BW_DEFINE || in.op==BW_PROPERTY || in.op==BW_POWER) {
         emit("{\"result\":%d}",s->result);
         return json;
     }
@@ -68,7 +73,7 @@ char const *bw_snapshot(int const a[5]) {
         return json;
     }
     emit("{\"tick\":%d,\"gold\":%d,\"power\":%d,\"held\":%d,\"winner\":%d,",s->tick,s->credits,s->power,s->held,s->winner);
-    emit("\"income\":%d,",s->income);
+    emit("\"income\":%d,\"affected\":%d,",s->income,s->affected);
     emit("\"kills\":%d,\"pop\":%d,\"wave\":%d,\"result\":%d,",s->kills,s->count[1],s->wave,s->result);
     emit("\"left\":%d,\"queue\":[",s->left);
     for (int i=0;i<s->queued;i++) emit("%s%d",i ? "," : "",s->queue[i]);
@@ -77,7 +82,9 @@ char const *bw_snapshot(int const a[5]) {
         bwUnit_t u=s->units[i];
         if (!u.serial) break;
         emit("%s[%d,%d,%d,%d,%d,%d,",i==1 ? "" : ",",i,u.serial,u.team,u.kind,cm(u.x),cm(u.y));
-        emit("%d,%d,%d,%d,%d,%d]",(int)roundf(u.angle*1000),u.hp,u.max_hp,u.moving,u.victim,cm(u.altitude));
+        emit("%d,%d,%d,%d,%d,%d,",(int)roundf(u.angle*1000),u.hp,u.max_hp,u.moving,u.victim,cm(u.altitude));
+        emit("%d,%d,%d,%d,%d,",u.energy,u.shield,u.frozen,u.boosted,u.travel);
+        emit("%d,%d,%d]",u.cooldown[0],u.cooldown[1],u.cooldown[2]);
     }
     emit("]}");
     return json;

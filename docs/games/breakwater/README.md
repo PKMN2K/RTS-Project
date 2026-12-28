@@ -1,6 +1,6 @@
 # Breakwater
 
-Breakwater is a single-player 3D skirmish with a World Editor and an [Object Editor](objects.md). Take the relay, build up a squad, and destroy the red core before its defenders overrun your base. The match begins on your first order. A win or loss opens the replay menu.
+Breakwater is a single-player 3D skirmish with a World Editor, an [Object Editor](objects.md) and a [Weapons and Abilities Editor](weapons.md). Take the relay, build up a squad, and destroy the red core before its defenders overrun your base. The match begins on your first order. A win or loss opens the replay menu.
 
 ![Two blue Kestrels engage an enemy aircraft above a defended base](skirmish.jpg)
 
@@ -13,6 +13,14 @@ Extract the complete package and launch `Breakwater.exe` on Windows x64 or `./Br
 3. Press F to include reinforcements, then right-click the ground near the red core to engage along the way. Right-click an enemy directly to focus fire. The first counterattack starts at 30 seconds, then waves deploy every 24 seconds.
 
 Use left-click or a selection box to pick units. Shift toggles a clicked unit or adds a selection box. A and M arm attack-move and move commands. H orders units to hold. Zoom with the wheel, pan with the middle button or arrows, and reset with Home. The minimap accepts camera jumps and right-click orders. F1 opens the guide. See [all controls](../../../games/breakwater/PLAY.txt).
+
+## Weapons and Abilities Editor
+
+**F6** opens the combat editor. Select a unit or building, assign a weapon, and fill up to three ability slots. **F4** switches to its model and statistics. **F5** starts a playtest. Select a caster and use **Z**, **X** or **C**. Esc cancels targeting.
+
+Try **Weapons-Editor.cmd** or **./Weapons-Editor.sh** to start with [Stormwatch](weapons.md#try-stormwatch). [Tune a projectile, change a power and try the result](weapons.md).
+
+![Halcyon using a shield and lightning in Stormwatch](powers.jpg)
 
 ## Object Editor
 
@@ -37,6 +45,7 @@ Open **Editor** with **F3** or start directly with the included `World-Editor.cm
 
 | Action | Controls |
 | --- | --- |
+| Objects, playtest, weapons and abilities | F4, F5, F6 |
 | Terrain, units, scenery | 1, 2, 3 |
 | Paint a stroke or place an item | Left mouse |
 | Sample terrain or remove an item | Right mouse |
@@ -51,10 +60,10 @@ Each stroke or object library transaction gets one undo step. The editor retains
 
 ### Map format and simulation
 
-- [map_data.gd](../../../games/breakwater/godot/map_data.gd) reads UTF-8 JSON up to 46 MiB. The file carries `format` equal to `Breakwater`. Version 1 reads with standard templates. Version 2 adds the [object library and embedded assets](objects.md#implementation-and-tests). Terrain and decoration are each 22 strings of 44 digits. The top left cell is (0, 0). Tile (x, y) maps to (x − 21.5, y − 10.5) on the horizontal plane.
+- [map_data.gd](../../../games/breakwater/godot/map_data.gd) reads UTF-8 JSON up to 46 MiB. The file carries `format` equal to `Breakwater`. Version 1 reads with standard templates. Version 2 adds the [object library and embedded assets](objects.md#implementation-and-tests). Version 3 adds [weapons and abilities](weapons.md#data-and-runtime). Terrain and decoration are each 22 strings of 44 digits. The top left cell is (0, 0). Tile (x, y) maps to (x − 21.5, y − 10.5) on the horizontal plane.
 - Terrain IDs 0–5 are water, grass, sand, road, cliff and bridge. Decoration IDs 0–4 are empty, palm, crystal, cargo and lamp. Each `units` row contains [kind, team, x, y]. Kinds 0–4 are core, Skiff, Breaker, Kestrel and relay. Kind 5 is an Outpost and 6–24 are custom types. Team 0 belongs to the relay, team 1 is blue, team 2 is red. Embedded assets are read from memory and map fields do not execute scripts. New files are staged beside the destination before renaming.
 - [world_editor.gd](../../../games/breakwater/godot/world_editor.gd) owns editing and history. [editor_panel.gd](../../../games/breakwater/godot/editor_panel.gd) draws the tool palettes. [map_board.gd](../../../games/breakwater/godot/map_board.gd) builds the same six-cell terrain chunks in the editor and test match.
-- The local bridge appends map operations 9–12 and object operations 13–15. BEGIN clears a pending draft. PAINT submits a horizontal run using selection as length, target as tile, and x and z as the first column and row. PLACE uses selection as team and target as kind. PLAY validates and starts the draft. [scenario.c](../../../games/breakwater/game/scenario.c) rejects malformed runs, duplicate objectives, overlaps and invalid placements before replacing a match. Edited terrain feeds the original routing grid. Orders, deployment and capture use the placed objectives. The network protocol and engine save files are unchanged.
+- The local bridge appends map operations 9–12, object operations 13–15, power setup 16 and live casting 17. BEGIN clears a pending draft. PAINT submits a horizontal run using selection as length, target as tile, and x and z as the first column and row. PLACE uses selection as team and target as kind. PLAY validates and starts the draft. [scenario.c](../../../games/breakwater/game/scenario.c) rejects malformed runs, duplicate objectives, overlaps and invalid placements before replacing a match. Edited terrain feeds the original routing grid. Orders, deployment and capture use the placed objectives. The network protocol and engine save files are unchanged.
 - The [editor input tests](../../../games/breakwater/tests/world.gd) cover painting, history, file validation, mirrored editing, moving units, applying the draft and reopening it. The native suite tests a blocked water channel, cliffs, a bridge crossing, aircraft, custom deployment, capture and isolation from failed imports.
 
 ## Command aircraft
@@ -107,7 +116,7 @@ make test-sc2 test-sc2-engine opensc2
 make test
 ```
 
-The standalone tests verify ownership, target filters, flight over obstacles and ground units, formation spacing at map edges, hold and move, spending, refunds, ground capture, both win conditions and restart. The Godot tests require the `BREAKWATER PASS` markers in `build/breakwater/*.log`. The controls test routes input through the viewport and checks that rendered and simulated positions agree at 10 FPS.
+The standalone tests verify ownership, target filters, flight over obstacles and ground units, formation spacing at map edges, hold and move, spending, refunds, ground capture, both win conditions and restart. [Combat tests](weapons.md#data-and-runtime) also exercise projectile impacts, status effects, equipment transfer and casting in Stormwatch. The Godot tests require the `BREAKWATER PASS` markers in `build/breakwater/*.log`. The controls test routes input through the viewport and checks that rendered and simulated positions agree at 10 FPS.
 
 Install the matching Godot export templates and compile each target's library. On a Linux export host with MinGW-w64, use the following commands.
 
@@ -125,6 +134,9 @@ Package each executable with its PCK, native library and the complete loose `mod
 | Starting alloy, relay income, radius, capture time, wave timing and population limit | [game/rules.h](../../../games/breakwater/game/rules.h) |
 | Formation spacing, reinforcement logic, AI and objectives | [game/battle.c](../../../games/breakwater/game/battle.c) |
 | Editable statistics, limits, draft validation | [game/scenario.c](../../../games/breakwater/game/scenario.c) and [object guide](objects.md) |
+| Projectile travel, shields, power effects and timers | [game/combat.c](../../../games/breakwater/game/combat.c) |
+| Weapon and ability settings, assignments and previews | [godot/armory.gd](../../../games/breakwater/godot/armory.gd) and [godot/armory_editor.gd](../../../games/breakwater/godot/armory_editor.gd) |
+| Targeting, command cards and effects | [godot/combat_hud.gd](../../../games/breakwater/godot/combat_hud.gd) and [godot/combat_fx.gd](../../../games/breakwater/godot/combat_fx.gd) |
 | Coast and solid rock positions, map conversion and collision grid | [game/island.c](../../../games/breakwater/game/island.c) |
 | Mouse and keyboard bindings, simulation clock, camera, selection | [godot/match.gd](../../../games/breakwater/godot/match.gd) |
 | M3 unit assets, DDS materials and animation | [Model Bay guide](models.md) and [original models](../../../games/breakwater/models) |
@@ -144,6 +156,6 @@ Rebuild the native library after tuning rules. The initial map response supplies
 
 `BreakwaterSim.dispatch(operation, selection, target, x, z)` accepts five integers and returns JSON. Operations in [battle.h](../../../games/breakwater/game/battle.h) and `match.gd` must stay in sync. Ground coordinates are hundredths of a world unit. Slot 0 is the local client, slots 1 and 2 are cores, and slots 3 through 30 are mobile units and supporting structures. Bit `1 << slot` selects a vehicle. The host rejects friendly attack targets and filters selection by ownership. Increasing the cap above 14 per side requires a wider mask and a larger slot pool.
 
-`RESET` initializes state. `MAP` returns shore points, rock circles and rules. `TRAIN` uses target 1 for a Skiff, 2 for a Breaker or 3 for a Kestrel on the original island. Edited maps also allow trainable custom IDs. Result 5 means no selected weapon can hit the target. Result 6 indicates a missing production building. `MOVE` and `ADVANCE` use coordinates, `TARGET` uses an enemy slot, `HOLD` uses the mask and `CANCEL` removes the last queued item. Only `STEP` advances time. A snapshot unit row contains slot, spawn serial, team, kind, x, z, angle in milliradians, health, maximum health, moving flag, last victim slot and altitude in hundredths of a world unit. Altitude is appended at index 11. A new serial means the slot was reused. Zero health removes the visual unit. Victim 0 means no shot this tick. Team 0 is neutral, 1 blue and 2 red. `winner` stays 0 while playing.
+`RESET` initializes state. `MAP` returns shore points, rock circles and rules. `TRAIN` uses target 1 for a Skiff, 2 for a Breaker or 3 for a Kestrel on the original island. Edited maps also allow trainable custom IDs. Result 5 means no selected weapon can hit the target. Result 6 indicates a missing production building. `MOVE` and `ADVANCE` use coordinates, `TARGET` uses an enemy slot, `HOLD` uses the mask and `CANCEL` removes the last queued item. Only `STEP` advances time. A snapshot unit row contains slot, spawn serial, team, kind, x, z, angle in milliradians, health, maximum health, moving flag, last victim slot and altitude in hundredths of a world unit. Altitude is at index 11. [Combat fields](weapons.md#data-and-runtime) at indices 12–19 track energy, shield, stasis, overdrive, travel and three cooldowns. A new serial means the slot was reused. Zero health removes the visual unit. Victim 0 means no shot this tick. Team 0 is neutral, 1 blue and 2 red. `winner` stays 0 while playing.
 
-The prototype supports one local player and a wave opponent, the original island and editable 44 × 22 maps. The original island has two ground classes and an aircraft class. Editor maps support up to 24 unit and building types and one capture point. Map files save initial layouts. Multiplayer, saved match progress, campaign links, custom triggers and construction are outside this version.
+The prototype supports one local player and a wave opponent, the original island and editable 44 × 22 maps. The original island has two ground classes and an aircraft class. Editor maps support up to 24 unit and building types, 64 shared weapons and abilities in total, and one capture point. Map files save initial layouts. Multiplayer, saved match progress, campaign links, custom triggers and construction are outside this version.

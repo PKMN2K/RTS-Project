@@ -210,7 +210,7 @@ func paint(canvas,editor):
             button("size"+str(i),["1 × 1","3 × 3","5 × 5"][i],1059+i*93,487,86,40,ed.radius==i and not ed.bucket)
         toggle("bucket","Fill connected tiles",541,ed.bucket,"Flood fill a matching area    B")
     elif units:
-        label("OWNER",1060,472,15,Dim)
+        button("armory","Combat   F6",1059,447,127,33,false,"Weapons and abilities    F6")
         button("objects_inline","Edit objects…",1194,447,137,33,false,"Open the Object Editor    F4")
         for i in [1,2]:
             button("team"+str(i),"Blue" if i==1 else "Red",1059+(i-1)*140,487,132,40,ed.team==i)

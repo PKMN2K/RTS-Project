@@ -39,6 +39,7 @@ static void sc2_damage_unit(edict_t *source, edict_t *victim, float amount) {
     sc2UnitPresentation_t presentation;
     float armor=SC2_MapUnitPresentation(victim->unit.type,&presentation) ? presentation.armor : 0;
     float old=victim->unit.vitals[0].value,damage=MAX(0.5f,amount-armor);
+    if (sc2_level.absorb) damage=sc2_level.absorb(victim,damage);
     SC2_UnitSetProperty(&victim->unit,0,old-damage);
     bool died=!SC2_UnitAlive(&victim->unit);
     SC2_UpdateUnit(victim);

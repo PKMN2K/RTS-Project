@@ -5,13 +5,14 @@
 #include <stdio.h>
 
 /* Starter templates. Relay is a map objective and has no combat definition. */
+#define BZ_LOADOUT .velocity=1600,.falloff=50,.energy=100,.regen=5
 blueprint_t const defaults[BW_KINDS]={
-    [BW_CORE]={"Core",0,860,2,0,0,17,600,9,3,0,0,-1,0,2,1.9f},
-    [BW_SKIFF]={"Skiff",1,110,0,420,0,13,480,7,3,60,30,0,0,1,.61f},
-    [BW_BREAKER]={"Breaker",2,205,2,285,0,33,630,14,1,110,55,0,0,1,.78f},
-    [BW_KESTREL]={"Kestrel",3,100,0,630,345,14,530,8,3,95,45,0,0,1,1.25f},
+    [BW_CORE]={"Core",0,860,2,0,0,17,600,9,3,0,0,-1,0,2,1.9f,BZ_LOADOUT},
+    [BW_SKIFF]={"Skiff",1,110,0,420,0,13,480,7,3,60,30,0,0,1,.61f,BZ_LOADOUT},
+    [BW_BREAKER]={"Breaker",2,205,2,285,0,33,630,14,1,110,55,0,0,1,.78f,BZ_LOADOUT},
+    [BW_KESTREL]={"Kestrel",3,100,0,630,345,14,530,8,3,95,45,0,0,1,1.25f,BZ_LOADOUT},
     [BW_RELAY]={.radius=2.25f,.footprint=2},
-    [BW_OUTPOST]={"Outpost",5,320,2,0,0,18,650,10,3,0,0,-1,0,1,1.1f},
+    [BW_OUTPOST]={"Outpost",5,320,2,0,0,18,650,10,3,0,0,-1,0,1,1.1f,BZ_LOADOUT},
 };
 #define BZ_FIELD(key,low,high) {#key,offsetof(blueprint_t,key),low,high}
 bwField_t const fields[]={
@@ -20,7 +21,7 @@ bwField_t const fields[]={
     BZ_FIELD(speed,0,1200),
     BZ_FIELD(height,0,600),
     BZ_FIELD(damage,1,5000),
-    BZ_FIELD(reach,100,3000),
+    BZ_FIELD(reach,100,BZ_FARTHEST),
     BZ_FIELD(delay,1,600),
     BZ_FIELD(targets,0,3),
     BZ_FIELD(cost,0,9999),
@@ -28,8 +29,30 @@ bwField_t const fields[]={
     BZ_FIELD(producer,-1,BW_KINDS-1),
     BZ_FIELD(income,0,100),
     BZ_FIELD(footprint,1,2),
+    BZ_FIELD(shot,BW_RAY,BW_ROCKET),
+    BZ_FIELD(velocity,BZ_SLOWEST,6000),
+    BZ_FIELD(blast,0,1200),
+    BZ_FIELD(falloff,1,100),
+    BZ_FIELD(tint,0,7),
+    BZ_FIELD(energy,0,1000),
+    BZ_FIELD(regen,0,100),
+};
+#define BZ_POWER(key,low,high) {#key,offsetof(bwPower_t,key),low,high}
+bwField_t const power_fields[]={
+    BZ_POWER(effect,BW_HIT,BW_BOOST),
+    BZ_POWER(power,1,5000),
+    BZ_POWER(reach,100,BZ_FARTHEST),
+    BZ_POWER(delay,1,1200),
+    BZ_POWER(blast,0,1200),
+    BZ_POWER(duration,1,600),
+    BZ_POWER(cost,0,1000),
+    BZ_POWER(targets,1,3),
+    BZ_POWER(aim,BW_UNIT,BW_SELF),
+    BZ_POWER(tint,0,7),
 };
 #undef BZ_FIELD
+#undef BZ_POWER
+int const bw_power_fields=sizeof(power_fields)/sizeof(power_fields[0]);
 int const bw_fields=sizeof(fields)/sizeof(fields[0]);
 static bwDesign_t draft;
 
@@ -50,6 +73,12 @@ int bw_edit(bwInput_t const *in) {
         blueprint_t *p=draft.types+t;
         *p=defaults[k];
         if (t>=BW_STANDARD) snprintf(p->id,sizeof(p->id),"Custom%d",t);
+        return BW_OK;
+    }
+    if (in->op==BW_POWER) {
+        if (t<0 || t>=BW_KINDS || !*draft.types[t].id || k<0 || k>=BZ_POWERS) return reject();
+        if (x<0 || x>=bw_power_fields || y<power_fields[x].low || y>power_fields[x].high) return reject();
+        *(int *)((char *)&draft.types[t].slots[k]+power_fields[x].offset)=y;
         return BW_OK;
     }
     if (in->op==BW_PROPERTY) {
@@ -83,6 +112,24 @@ static int valid_types(void) {
     for (int k=0;k<BW_KINDS;k++) {
         blueprint_t *p=draft.types+k;
         if (!*p->id) continue;
+        for (int j=0;j<BZ_POWERS;j++) {
+            bwPower_t const *a=p->slots+j;
+            if (!a->effect) {
+                if (a->power || a->reach || a->delay || a->blast || a->duration || a->cost ||
+                    a->targets || a->aim || a->tint) return 0;
+                continue;
+            }
+            for (int i=0;i<bw_power_fields;i++) {
+                bwField_t f=power_fields[i];
+                int v=*(int const *)((char const *)a+f.offset);
+                if (v<f.low || v>f.high) return 0;
+            }
+            if (a->cost>p->energy || (a->aim==BW_AREA && !a->blast)) return 0;
+            if (a->aim==BW_SELF && !a->blast && a->effect!=BW_REPAIR && a->effect!=BW_SHIELD &&
+                a->effect!=BW_BOOST) return 0;
+            if (a->effect==BW_BOOST && a->power>300) return 0;
+            if ((a->effect==BW_PULL || a->effect==BW_PUSH) && a->power>1200) return 0;
+        }
         if (bw_structure(p->base)) {
             if (p->speed || p->height || p->ticks || p->cost || p->producer!=-1) return 0;
             p->radius=defaults[p->footprint==2 ? BW_CORE : BW_OUTPOST].radius;
