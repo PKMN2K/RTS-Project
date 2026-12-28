@@ -2,6 +2,15 @@
 
 This project keeps the game export in [Assets](Assets/) and the editable work and previews in [WIP-Assets](WIP-Assets/). The archives are independent. Download the one you need and extract it locally with a ZIP reader that supports AES-256. The project password is shared separately.
 
+## Han Solo
+
+[Han Solo downloads and setup](WIP-Assets/Han-Solo/) include two independent game packages. The editable sources and previews are available separately.
+
+| Download | Contents |
+| --- | --- |
+| [Unit v3.2](WIP-Assets/Han-Solo/Han-Solo-Unit-v3.2.zip) | M3 with eight animations and twelve DDS textures |
+| [Portrait v1](WIP-Assets/Han-Solo/Han-Solo-Portrait-v1.zip) | Millennium Falcon cockpit, four animation loops, ten DDS maps and an optional static portrait |
+
 ## Twi’lek X-wing pilot
 
 [Open the pilot portrait folder](WIP-Assets/XWing-Pilot/) for installation notes, animation timing and separate encrypted downloads. The pilot and cockpit together match Luke’s 6,110-triangle portrait budget.
