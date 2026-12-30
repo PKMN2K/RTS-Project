@@ -24,8 +24,6 @@ void attack_ranged_cooldown(edict_t *ent);
 void order_attack(edict_t *self, edict_t *target);
 static void order_attack_internal(edict_t *self, edict_t *target, bool retaliation);
 
-static void ai_melee_cooldown(edict_t *ent);
-static void ai_ranged_cooldown(edict_t *ent);
 static bool attack_target_out_of_range(edict_t *ent);
 static bool attack_target_out_of_base_range(edict_t *ent);
 static bool attack_target_too_close(edict_t *ent);
@@ -1127,38 +1125,53 @@ static void throw_missile(edict_t *ent) {
 //    gi.multicast(&ent->s.origin, MULTICAST_PHS);
 }
 
-static void ai_melee(edict_t *ent) {
-    if (S_UnitIsDisarmed(ent)) return;
-    if (attack_stop_if_target_invalid(ent)) {
-        return;
-    }
-    /* The target must still satisfy the true weapon range at damage point.
-     * RngBuff is cooldown hysteresis only; it must never preserve a pending
-     * melee hit after the target has escaped the real attack envelope. */
-    if (attack_target_out_of_base_range(ent) || attack_target_too_close(ent)) {
-        ent->wait = 0.0f;
-        attack_walk(ent);
-        return;
-    }
-    unit_facegoal(ent);
-    unit_runwait(ent, damage_target);
+/* Instant weapons use the direct damage callback even at long range. */
+static bool attack_uses_projectile(edict_t const *ent) {
+    weaponType_t const weapon = ACTIVE_ATTACK(ent)->weapon;
+    return weapon == WPN_MISSILE || weapon == WPN_ARTILLERY || weapon == WPN_MSPLASH ||
+           weapon == WPN_MBOUNCE || weapon == WPN_ALINE;
 }
 
-static void ai_ranged(edict_t *ent) {
-    if (S_UnitIsDisarmed(ent)) return;
-    if (attack_stop_if_target_invalid(ent)) {
-        return;
+/* AttackHalfAngle is in radians. The propulsion window governs translation only. */
+static bool attack_face_target(edict_t *ent, bool turn) {
+    return unit_goal_turn(ent, turn) <= MAX(0.0f, game.constants.attackHalfAngle);
+}
+
+/* Turning and cooldown run concurrently in the existing stationary move.
+ * Never restart its animation or spend the next shot while still turning. */
+static void attack_prepare(edict_t *ent, bool ready, bool turn) {
+    bool const ranged = attack_uses_projectile(ent);
+    if (!attack_face_target(ent, turn) || !ready) {
+        umove_t *idle = ranged ? &attack_move_ranged_cooldown : &attack_move_melee_cooldown;
+        if (ent->currentmove != idle) unit_setmove(ent, idle);
+    } else if (ranged) {
+        attack_ranged(ent);
+    } else {
+        attack_melee(ent);
     }
-    /* A projectile is committed only at damage point.  Until then, leaving
-     * true range cancels the windup and returns to chase just like melee. */
+}
+
+/* Recheck the live target before committing damage or spending an arrow.
+ * A reversal or change of delivery mode cancels only the uncommitted swing.
+ * The launch deadline stays intact, just as when the target leaves range. */
+static void attack_windup(edict_t *ent, bool ranged) {
+    if (S_UnitIsDisarmed(ent) || attack_stop_if_target_invalid(ent)) return;
     if (attack_target_out_of_base_range(ent) || attack_target_too_close(ent)) {
         ent->wait = 0.0f;
         attack_walk(ent);
         return;
     }
-    unit_facegoal(ent);
-    unit_runwait(ent, throw_missile);
+    bool const facing = attack_face_target(ent, true);
+    if (ent->wait > 0.0f && (!facing || ranged != attack_uses_projectile(ent))) {
+        ent->wait = 0.0f;
+        unit_setmove(ent, ranged ? &attack_move_ranged_cooldown : &attack_move_melee_cooldown);
+        return;
+    }
+    unit_runwait(ent, ranged ? throw_missile : damage_target);
 }
+
+static void ai_melee(edict_t *ent) { attack_windup(ent, false); }
+static void ai_ranged(edict_t *ent) { attack_windup(ent, true); }
 
 static float attack_minimum_range(edict_t const *ent) {
     return ent && ent->data.UnitWeapons ? MAX(0.0f, ent->data.UnitWeapons->minimumAttackRange) : 0.0f;
@@ -1271,42 +1284,18 @@ static bool attack_cooldown_elapsed(edict_t *ent) {
     return !attack_is_cooling_down(ent) && ent->wait <= 0.0f;
 }
 
-static void ai_melee_cooldown(edict_t *ent) {
-    bool ready;
-    if (S_UnitIsDisarmed(ent)) return;
-    if (attack_stop_if_target_invalid(ent)) {
-        return;
-    }
-    ready = attack_cooldown_elapsed(ent);
-    if (attack_target_out_of_range(ent) || attack_target_too_close(ent)) {
+/* Re-select the live weapon after recovery. A transforming target may now
+ * require the other slot, including a different damage delivery mode. */
+static void attack_recover(edict_t *ent, bool turn) {
+    if (S_UnitIsDisarmed(ent) || attack_stop_if_target_invalid(ent)) return;
+    bool const ready = attack_cooldown_elapsed(ent);
+    if (attack_target_out_of_range(ent) || attack_target_too_close(ent))
         attack_walk(ent);
-    } else if (ready) {
-        /* RngBuff disappears exactly when the weapon becomes ready.  Recheck
-         * true range before starting the next swing so the buffer cannot turn
-         * into extra firing range. */
-        if (attack_target_out_of_base_range(ent) || attack_target_too_close(ent))
-            attack_walk(ent);
-        else
-            attack_melee(ent);
-    }
+    else
+        attack_prepare(ent, ready, turn);
 }
 
-static void ai_ranged_cooldown(edict_t *ent) {
-    bool ready;
-    if (S_UnitIsDisarmed(ent)) return;
-    if (attack_stop_if_target_invalid(ent)) {
-        return;
-    }
-    ready = attack_cooldown_elapsed(ent);
-    if (attack_target_out_of_range(ent) || attack_target_too_close(ent)) {
-        attack_walk(ent);
-    } else if (ready) {
-        if (attack_target_out_of_base_range(ent) || attack_target_too_close(ent))
-            attack_walk(ent);
-        else
-            attack_ranged(ent);
-    }
-}
+static void ai_attack_cooldown(edict_t *ent) { attack_recover(ent, true); }
 
 static void ai_attack_walk(edict_t *ent) {
     bool cooldown_ready = false;
@@ -1356,29 +1345,15 @@ static void ai_attack_walk(edict_t *ent) {
         if (!S_UnitCanTranslate(ent)) return;
         attack_retreat_from_target(ent);
     } else {
-        if (!cooldown_ready) {
-            ent->wait = MAX(ent->wait, attack_cooldown_remaining(ent));
-            if (ACTIVE_ATTACK(ent)->weapon == WPN_MISSILE || ACTIVE_ATTACK(ent)->weapon == WPN_ARTILLERY ||
-                ACTIVE_ATTACK(ent)->weapon == WPN_MSPLASH || ACTIVE_ATTACK(ent)->weapon == WPN_MBOUNCE ||
-                ACTIVE_ATTACK(ent)->weapon == WPN_ALINE)
-                unit_setmove(ent, &attack_move_ranged_cooldown);
-            else
-                unit_setmove(ent, &attack_move_melee_cooldown);
-            return;
-        }
-        if (ACTIVE_ATTACK(ent)->weapon == WPN_MISSILE || ACTIVE_ATTACK(ent)->weapon == WPN_ARTILLERY ||
-            ACTIVE_ATTACK(ent)->weapon == WPN_MSPLASH || ACTIVE_ATTACK(ent)->weapon == WPN_MBOUNCE ||
-            ACTIVE_ATTACK(ent)->weapon == WPN_ALINE)
-            attack_ranged(ent);
-        else
-            attack_melee(ent);
+        if (!cooldown_ready) ent->wait = MAX(ent->wait, attack_cooldown_remaining(ent));
+        attack_prepare(ent, cooldown_ready, true);
     }
 }
 
 static umove_t attack_move_walk = { "walk", ai_attack_walk, NULL, CAbilityAttack, .travel = true };
-static umove_t attack_move_melee_cooldown = { "stand ready", ai_melee_cooldown, NULL, CAbilityAttack };
+static umove_t attack_move_melee_cooldown = { "stand ready", ai_attack_cooldown, NULL, CAbilityAttack };
 static umove_t attack_move_melee = { "attack", ai_melee, attack_melee_cooldown, CAbilityAttack };
-static umove_t attack_move_ranged_cooldown = { "stand ready", ai_ranged_cooldown, NULL, CAbilityAttack };
+static umove_t attack_move_ranged_cooldown = { "stand ready", ai_attack_cooldown, NULL, CAbilityAttack };
 static umove_t attack_move_ranged = { "attack range", ai_ranged, attack_ranged_cooldown, CAbilityAttack };
 
 void attack_walk(edict_t *self) {
@@ -1469,25 +1444,22 @@ static float attack_speed_divisor(edict_t *self) {
     return 1.0f + total_bonus;
 }
 
-void attack_melee_cooldown(edict_t *self) {
-    float divisor = attack_speed_divisor(self);
-    /* A normal animated swing starts its cooldown at attack_melee(). The
-     * animation end callback can run well after damage point, so retain that
-     * deadline instead of restarting cooldown - damagePoint from here. The
-     * fallback covers callers that enter recovery without an active swing
-     * deadline (for example zero-length animation paths). */
-    if (self->currentmove != &attack_move_melee) {
-        attack_set_cooldown(self, (ACTIVE_ATTACK(self)->cooldown - ACTIVE_ATTACK(self)->damagePoint) / divisor);
-        /* Direct calls without a preceding swing model the damage point at
-         * recovery entry; normal attack moves set this at the committed hit. */
+/* Animation completion must keep the original swing deadline. A direct
+ * recovery without a preceding swing starts at the damage point instead.
+ * Immediate retries can check alignment but cannot spend a second turn step. */
+static void attack_enter_recovery(edict_t *self, umove_t *swing, umove_t *idle) {
+    if (self->currentmove != swing) {
+        unitAttack_t const *atk = ACTIVE_ATTACK(self);
+        attack_set_cooldown(self, (atk->cooldown - atk->damagePoint) / attack_speed_divisor(self));
         attack_set_backswing_deadline(self);
     }
-    unit_setmove(self, &attack_move_melee_cooldown);
+    unit_setmove(self, idle);
     self->wait = MAX(attack_cooldown_remaining(self), attack_backswing_remaining(self));
-    /* The next swing must satisfy both authored gates: weapon cooldown from
-     * swing start and backswing after damage point.  If both have already
-     * elapsed, transition explicitly instead of parking on wait==0. */
-    if (self->wait <= 0.0f) attack_melee(self);
+    if (self->wait <= 0.0f) attack_recover(self, false);
+}
+
+void attack_melee_cooldown(edict_t *self) {
+    attack_enter_recovery(self, &attack_move_melee, &attack_move_melee_cooldown);
 }
 
 /* A swing starting is what JASS calls "attacked"; GetAttacker() reads the event source. */
@@ -1514,14 +1486,7 @@ void attack_melee(edict_t *self) {
 }
 
 void attack_ranged_cooldown(edict_t *self) {
-    float divisor = attack_speed_divisor(self);
-    if (self->currentmove != &attack_move_ranged) {
-        attack_set_cooldown(self, (ACTIVE_ATTACK(self)->cooldown - ACTIVE_ATTACK(self)->damagePoint) / divisor);
-        attack_set_backswing_deadline(self);
-    }
-    unit_setmove(self, &attack_move_ranged_cooldown);
-    self->wait = MAX(attack_cooldown_remaining(self), attack_backswing_remaining(self));
-    if (self->wait <= 0.0f) attack_ranged(self);
+    attack_enter_recovery(self, &attack_move_ranged, &attack_move_ranged_cooldown);
 }
 
 void attack_ranged(edict_t *self) {
@@ -1559,7 +1524,7 @@ static bool attack_ground_too_close(edict_t const *ent) {
 }
 
 static void attack_ground_walk(edict_t *ent);
-static void attack_ground_ranged(edict_t *ent);
+static void attack_ground_aim(edict_t *ent, bool turn);
 static void attack_ground_cooldown(edict_t *ent);
 
 static void attack_ground_stop(edict_t *ent) {
@@ -1598,7 +1563,10 @@ static void throw_artillery_ground(edict_t *ent) {
 static void ai_attack_ground_ranged(edict_t *ent) {
     if (S_UnitIsDisarmed(ent)) return;
     if (!attack_ground_valid(ent)) { attack_ground_stop(ent); return; }
-    unit_facegoal(ent);
+    if (!attack_face_target(ent, true) && ent->wait > 0.0f) {
+        attack_ground_cooldown(ent);
+        return;
+    }
     unit_runwait(ent, throw_artillery_ground);
 }
 
@@ -1606,7 +1574,7 @@ static void ai_attack_ground_cooldown(edict_t *ent) {
     if (S_UnitIsDisarmed(ent)) return;
     if (!attack_ground_valid(ent)) { attack_ground_stop(ent); return; }
     if (attack_ground_out_of_range(ent) || attack_ground_too_close(ent)) attack_ground_walk(ent);
-    else unit_runwait(ent, attack_ground_ranged);
+    else if (attack_cooldown_elapsed(ent)) attack_ground_aim(ent, true);
 }
 
 static void ai_attack_ground_walk(edict_t *ent) {
@@ -1622,7 +1590,7 @@ static void ai_attack_ground_walk(edict_t *ent) {
         if (!S_UnitCanTranslate(ent)) return;
         attack_retreat_from_target(ent);
     } else {
-        attack_ground_ranged(ent);
+        attack_ground_aim(ent, true);
     }
 }
 
@@ -1639,10 +1607,15 @@ static void attack_ground_cooldown(edict_t *ent) {
     unit_setmove(ent, &attack_ground_move_cooldown);
     ent->wait = MAX(0.0f, MAX(ent->unit_state->attack1.cooldown - ent->unit_state->attack1.damagePoint,
                                ent->unit_state->attack1.backswingPoint) / divisor);
-    if (ent->wait <= 0.0f) attack_ground_ranged(ent);
+    if (ent->wait <= 0.0f) attack_ground_aim(ent, false);
 }
 
-static void attack_ground_ranged(edict_t *ent) {
+static void attack_ground_aim(edict_t *ent, bool turn) {
+    if (!attack_face_target(ent, turn)) {
+        if (ent->currentmove != &attack_ground_move_cooldown) unit_setmove(ent, &attack_ground_move_cooldown);
+        ent->wait = 0.0f;
+        return;
+    }
     float divisor = attack_speed_divisor(ent);
     S_PermanentInvisibilityReveal(ent);
     unit_setmove(ent, &attack_ground_move_ranged);

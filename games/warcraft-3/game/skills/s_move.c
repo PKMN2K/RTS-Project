@@ -895,13 +895,19 @@ static void unit_turn_toward(edict_t *self, float target) {
     }
 }
 
-/* Stationary attacks/work can face their target without owning route scratch. */
-void unit_facegoal(edict_t *self) {
+/* Return the remaining turn in radians without allocating a route. A fixed
+ * building has no facing requirement, but a Rooted Turning unit still turns. */
+float unit_goal_turn(edict_t *self, bool advance) {
     if (!self || !self->goalentity || ((self->aiflags & AI_IMMOBILE) &&
-        !(S_AncientIsRooted(self) && G_GetAncientRoot(self)->rooted_turning))) return;
+        !(S_AncientIsRooted(self) && G_GetAncientRoot(self)->rooted_turning))) return 0.0f;
     vec2_t delta = Vector2_sub(&self->goalentity->s.origin2, &self->s.origin2);
-    if (Vector2_len(&delta) > 0.001f) unit_turn_toward(self, atan2f(delta.y, delta.x));
+    if (Vector2_len(&delta) <= 0.001f) return 0.0f;
+    float const goal = atan2f(delta.y, delta.x);
+    if (advance) unit_turn_toward(self, goal);
+    return fabsf(remainderf(goal - self->s.angle, 2.0f * (float)M_PI));
 }
+
+void unit_facegoal(edict_t *self) { unit_goal_turn(self, true); }
 
 /* Walk straight out of a blocked footprint before requesting any route.  The
  * nearest legal point is cached on the mover so the escape stays local and the

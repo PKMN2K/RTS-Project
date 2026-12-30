@@ -86,6 +86,34 @@ For each `unitAttack_t`:
 - `range`, `rangeBuffer`: true weapon range and cooldown-only movement hysteresis.
 - splash metadata (`Farea`/`Harea`/`Qarea`, `Hfact`/`Qfact`, `splashTargs`) is consumed by fixed `WPN_ARTILLERY` and homing `WPN_MSPLASH` paths; `WPN_MBOUNCE` chains secondary hits immediately and currently lacks secondary missile presentation, while line attacks remain a gap.
 
+### Attack facing and weapon changes
+
+`InitMiscValue` in `g_main.c` reads `[Misc] AttackHalfAngle`. The 1.31
+`Units/MiscData.txt` entry is 0.5 radians. Keep the active data value, including
+a custom window, separate from the movement propulsion window. The old path
+loaded the constant but started the attack before turning.
+
+- Move owns `unit_goal_turn`. It can take one step using the unit's turn rate
+  and returns the absolute angular error across the ±π boundary. Coincident
+  points and structures that cannot turn have no required turn. Rooted units
+  with turning enabled still rotate.
+- Attack uses the existing Stand Ready move to turn in place. Attack animation,
+  invisibility reveal, attacked triggers and weapon cooldown start only when
+  the weapon is ready and the facing error is within the half angle. A turn can
+  overlap a recovering weapon. An immediate restart checks facing without
+  taking another step. Attack Ground uses the same angle against the
+  point order.
+- Before direct damage or missile release the live order checks facing, range
+  and delivery method. Losing facing or changing between direct and projectile
+  delivery cancels the pending strike. The order retains its target and the
+  original cooldown deadline. Recovery selects the current compatible weapon.
+  Two slots with the same delivery method retain the original swing timing.
+  A released missile remains independent of later turns.
+- The in-engine tests exercise order dispatch and `G_RunEntities`, including a
+  custom 0.10-radian window, facing across ±π, target reversals, weapon changes,
+  delayed attacked events and fixed artillery. Run both variants with
+  `make test-wc3-engine WC3_PATTERN='wc3_combat.aim_*'`.
+
 ### Chase range and attack timing
 
 Direct Attack continues to use the compatible runtime Attack 1/Attack 2 profile selected for the current target. The weapon cooldown starts with the swing; while it remains active, that selected profile's `RngBuff1`/`RngBuff2` runtime copy (`rangeBuffer`) extends only the range at which the attacker may remain stationary while moving or recovering. The windup still rechecks true range at damage point before it commits a hit/projectile. Cooldown state and its remaining timer survive a chase transition, including a canceled windup; the attacker can stop again inside buffered range, and when cooldown expires it rechecks unbuffered range before beginning another swing. The later attack-animation end callback preserves the swing-start deadline instead of restarting `cooldown - damagePoint`, so a long animation tail does not extend either the cooldown or its range buffer. Thus `RngBuff` cannot become extra firing range. Ensnare's forced melee-range rule remains authoritative and does not receive the normal range buffer.

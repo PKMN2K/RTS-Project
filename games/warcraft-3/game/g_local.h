@@ -3530,6 +3530,7 @@ void unit_changeangle_for_radius_worker(edict_t *, float);
 bool M_MoveIsValid(edict_t *self, vec2_t const *pos);
 bool M_CheckAttack(edict_t *);
 bool unit_is_walking(edict_t const *);
+float unit_goal_turn(edict_t *self, bool advance); /* radians remaining, optionally taking one turn step */
 void unit_facegoal(edict_t *self);
 void unit_setanimation(edict_t *, cstring_t);
 void unit_setmove(edict_t *, umove_t *);

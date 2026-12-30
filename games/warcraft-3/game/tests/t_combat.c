@@ -956,6 +956,17 @@ TEST(wc3_combat, attack_owned_building_starts_at_pathing_footprint_range) {
     T_STREQ(attacker->currentmove->animation, "walk");
     attacker->currentmove->think(attacker);
 
+    /* In range of the wall already, but initially facing away from it. */
+    T_STREQ(attacker->currentmove->animation, "stand ready");
+    T_NULL(attacker->movement);
+    T_RUN_UNTIL(attacker->currentmove->think(attacker), !strcmp(attacker->currentmove->animation, "attack"), 12);
+    T_FEQ(attacker->s.origin2.x, 150, 0.001f);
+    T_FEQ(attacker->s.origin2.y, 0, 0.001f);
+
+    /* With the same geometry and correct facing, attack on the first tick. */
+    attacker->s.angle = (float)M_PI;
+    order_attack(attacker, building);
+    attacker->currentmove->think(attacker);
     T_STREQ(attacker->currentmove->animation, "attack");
     gi.MemFree(pathtex);
 }
@@ -2447,8 +2458,15 @@ TEST(wc3_combat, attack_ground_recovery_respects_backswing) {
 
 TEST(wc3_combat, ranged_zero_recovery_immediately_starts_next_attack) {
     edict_t *u = make_combat_unit(MAKEFOURCC('h','r','i','f'), 535.0f, 0.0f, 0.0f);
+    edict_t *target = make_combat_unit(MAKEFOURCC('h','p','e','a'), 300, 100, 0);
+    target->targtype = TARG_GROUND;
+    u->unit_state->attack1.type = ATK_PIERCE;
+    u->unit_state->attack1.weapon = WPN_MISSILE;
+    u->unit_state->attack1.targetsAllowed = WC3_TARGET_FLAG_GROUND;
+    u->unit_state->attack1.range = 300;
     u->unit_state->attack1.cooldown = 0.25f;
     u->unit_state->attack1.damagePoint = 0.4f;
+    T_ASSERT(S_OrderAttack(u, target));
 
     attack_ranged_cooldown(u);
 
@@ -2703,6 +2721,208 @@ TEST(wc3_combat, attack2_uses_its_own_cooldown_range_buffer) {
     target->s.origin2.x = 170.0f;
     attacker->currentmove->think(attacker);
     T_STREQ(attacker->currentmove->animation, "walk");
+}
+
+/* Drive real orders and entity frames with a slow turn and a short damage point.
+ * A shot at 100 units/sec is still visible on its first simulation tick. */
+static edict_t *aim_unit(weaponType_t weapon, float angle) {
+    static UnitData_t const data = { .turnRate = 0.25f };
+    setup_test_world();
+    reset_entities();
+    edict_t *unit = make_combat_unit(MAKEFOURCC('h','f','o','o'), 420, 0, 0);
+    unit->data.UnitData = &data;
+    unit->s.angle = angle;
+    unit->think = monster_think;
+    unit->unit_state->attack1 = (unitAttack_t){
+        .type = ATK_CHAOS, .weapon = weapon, .targetsAllowed = WC3_TARGET_FLAG_GROUND,
+        .range = 180, .damageBase = 23, .damagePoint = 0.1f, .cooldown = 0.5f, .projectile.speed = 100
+    };
+    return unit;
+}
+
+static edict_t *aim_target(edict_t *unit) {
+    edict_t *target = make_combat_unit(MAKEFOURCC('h','p','e','a'), 300, 100, 0);
+    target->s.player = 1;
+    target->targtype = TARG_GROUND;
+    T_ASSERT(unit_issuetargetorder(unit, "attack", target));
+    return target;
+}
+
+static void aim_tick(void) {
+    level.time += FRAMETIME;
+    G_RunEntities();
+}
+
+static edict_t *aim_shot(edict_t *unit) {
+    FILTER_EDICTS(shot, shot->owner == unit && shot->movetype == MOVETYPE_FLYMISSILE) return shot;
+    return NULL;
+}
+
+TEST(wc3_combat, aim_melee_turns_before_events_cooldown_and_damage) {
+    float const saved = game.constants.attackHalfAngle;
+    edict_t *unit = aim_unit(WPN_NORMAL, 1.20f);
+    edict_t *target = aim_target(unit);
+    game.constants.attackHalfAngle = 0.5f;
+    level.events.read = level.events.write = 0;
+    FOR_LOOP(i, 2) {
+        aim_tick();
+        T_FEQ(unit->s.angle, 1.20f - (i+1)*0.25f, 0.001f);
+        T_FEQ(Vector2_len(&unit->s.origin2), 0, 0.001f);
+        T_NULL(unit->movement);
+        T_STREQ(unit->currentmove->animation, "stand ready");
+        T_EQ(unit->unit_state->attack_cooldown_end_time, 0u);
+        T_EQ(level.events.write, 0u);
+        T_FEQ(target->health.value, 300, 0.001f);
+    }
+    aim_tick();
+    T_STREQ(unit->currentmove->animation, "attack");
+    T_EQ(level.events.write, 2u);
+    T_EQ(level.events.queue[0].type, EVENT_UNIT_ATTACKED);
+    T_EQ(unit->unit_state->attack_cooldown_end_time, level.time + 500);
+    aim_tick();
+    T_FEQ(target->health.value, 277, 0.001f);
+    game.constants.attackHalfAngle = saved;
+}
+
+TEST(wc3_combat, aim_missile_uses_custom_half_angle_at_wraparound) {
+    float const saved = game.constants.attackHalfAngle;
+    edict_t *unit = aim_unit(WPN_MISSILE, (float)M_PI - 0.36f);
+    edict_t *target = aim_target(unit);
+    target->s.origin2 = (vec2_t){-100, -20};
+    game.constants.attackHalfAngle = 0.10f;
+    aim_tick();
+    T_STREQ(unit->currentmove->animation, "stand ready");
+    T_NULL(aim_shot(unit));
+    aim_tick();
+    T_STREQ(unit->currentmove->animation, "attack range");
+    T_NULL(aim_shot(unit));
+    aim_tick();
+    edict_t *shot = aim_shot(unit);
+    T_ASSERT(shot && shot->goalentity == target);
+    game.constants.attackHalfAngle = saved;
+}
+
+TEST(wc3_combat, aim_reversal_prevents_backwards_hit_and_reacquires) {
+    float const saved = game.constants.attackHalfAngle;
+    game.constants.attackHalfAngle = 0.5f;
+    weaponType_t const types[] = { WPN_NORMAL, WPN_MISSILE };
+    FOR_LOOP(i, 2) {
+        edict_t *unit = aim_unit(types[i], 0);
+        edict_t *target = aim_target(unit);
+        aim_tick();
+        uint32_t const deadline = unit->unit_state->attack_cooldown_end_time;
+        target->s.origin2.x = -100;
+        aim_tick();
+        T_EQ(unit->goalentity, target);
+        T_EQ(unit->unit_state->attack_cooldown_end_time, deadline);
+        T_FEQ(target->health.value, 300, 0.001f);
+        T_NULL(aim_shot(unit));
+        T_RUN_UNTIL(aim_tick(), target->health.value < 300, 30);
+        T_ASSERT(fabsf(unit->s.angle) > 2.6f);
+    }
+    game.constants.attackHalfAngle = saved;
+}
+
+TEST(wc3_combat, aim_attack_ground_turns_then_fires_but_towers_do_not_turn) {
+    float const saved = game.constants.attackHalfAngle;
+    vec2_t const point = { 100, 0 };
+    game.constants.attackHalfAngle = 0.5f;
+    FOR_LOOP(i, 2) {
+        edict_t *unit = aim_unit(WPN_ARTILLERY, -1.4f);
+        if (i) unit->aiflags |= AI_IMMOBILE;
+        T_ASSERT(S_OrderAttackGround(unit, &point));
+        aim_tick();
+        if (i) {
+            T_FEQ(unit->s.angle, -1.4f, 0.001f);
+        } else {
+            T_STREQ(unit->currentmove->animation, "stand ready");
+            aim_tick();
+            aim_tick();
+            T_NULL(aim_shot(unit));
+            aim_tick();
+        }
+        T_STREQ(unit->currentmove->animation, "attack range");
+        aim_tick();
+        edict_t *shot = aim_shot(unit);
+        T_ASSERT(shot && (shot->aiflags & AI_PROJECTILE_FIXED_TARGET));
+        if (shot) T_FEQ(G_GetChannel(shot)->origin.x, point.x, 0.001f);
+    }
+    game.constants.attackHalfAngle = saved;
+}
+
+TEST(wc3_combat, aim_target_transform_reselects_weapon_before_commit) {
+    FOR_LOOP(i, 2) {
+        edict_t *unit = aim_unit(WPN_NORMAL, 0);
+        edict_t *target = aim_target(unit);
+        unit->unit_state->attack2 = unit->unit_state->attack1;
+        unit->unit_state->attack2.weapon = WPN_MISSILE;
+        unit->unit_state->attack2.targetsAllowed = WC3_TARGET_FLAG_AIR;
+        unit->unit_state->attack2.damageBase = 41;
+        if (i) target->targtype = TARG_AIR;
+        aim_tick();
+        T_STREQ(unit->currentmove->animation, i ? "attack range" : "attack");
+        target->targtype = i ? TARG_GROUND : TARG_AIR;
+        aim_tick();
+        T_FEQ(target->health.value, 300, 0.001f);
+        T_NULL(aim_shot(unit));
+        T_EQ(unit->goalentity, target);
+        T_RUN_UNTIL(aim_tick(), target->health.value < 300, 20);
+        T_FEQ(target->health.value, i ? 277 : 259, 0.001f);
+    }
+}
+
+TEST(wc3_combat, aim_zero_recovery_turns_only_once_per_tick) {
+    float const saved = game.constants.attackHalfAngle;
+    game.constants.attackHalfAngle = 0.5f;
+    edict_t *unit = aim_unit(WPN_MISSILE, 0.70f);
+    unit->unit_state->attack1.cooldown = 0.05f;
+    aim_target(unit);
+    aim_tick();
+    T_FEQ(unit->s.angle, 0.45f, 0.001f);
+    aim_tick();
+    T_FEQ(unit->s.angle, 0.20f, 0.001f);
+    T_STREQ(unit->currentmove->animation, "attack range");
+    T_NOT_NULL(aim_shot(unit));
+    game.constants.attackHalfAngle = saved;
+}
+
+TEST(wc3_combat, aim_turn_stops_if_target_becomes_illegal) {
+    float const saved = game.constants.attackHalfAngle;
+    game.constants.attackHalfAngle = 0.5f;
+    edict_t *unit = aim_unit(WPN_NORMAL, 2.6f);
+    edict_t *target = aim_target(unit);
+    aim_tick();
+    T_STREQ(unit->currentmove->animation, "stand ready");
+    target->targtype = TARG_AIR;
+    aim_tick();
+    T_NULL(unit->goalentity);
+    T_ASSERT(unit->currentmove->proc != CAbilityAttack);
+    T_EQ(unit->unit_state->attack_cooldown_end_time, 0u);
+    T_FEQ(target->health.value, 300, 0.001f);
+    game.constants.attackHalfAngle = saved;
+}
+
+TEST(wc3_combat, aim_recovering_instant_attack_tracks_without_firing_early) {
+    float const saved = game.constants.attackHalfAngle;
+    game.constants.attackHalfAngle = 0.5f;
+    edict_t *unit = aim_unit(WPN_INSTANT, 0);
+    edict_t *target = aim_target(unit);
+    aim_tick();
+    aim_tick();
+    T_FEQ(target->health.value, 277, 0.001f);
+    target->s.origin2 = (vec2_t){0, 100};
+    FOR_LOOP(i, 4) {
+        aim_tick();
+        T_FEQ(unit->s.angle, (i+1)*0.25f, 0.001f);
+        T_FEQ(target->health.value, 277, 0.001f);
+        T_STREQ(unit->currentmove->animation, "stand ready");
+    }
+    aim_tick();
+    T_STREQ(unit->currentmove->animation, "attack");
+    aim_tick();
+    T_FEQ(target->health.value, 254, 0.001f);
+    T_NULL(aim_shot(unit));
+    game.constants.attackHalfAngle = saved;
 }
 
 TEST(wc3_combat, target_leaving_true_range_before_damage_point_cancels_windup) {

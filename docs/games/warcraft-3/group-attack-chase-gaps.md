@@ -3,7 +3,7 @@
 This document tracks the remaining gaps against the group Attack, chase, and
 combat-movement specification. It describes the implementation in
 `skills/s_attack.c`, `skills/s_move.c`, and the order queue as it stands after
-the propulsion-window, cooldown-deadline, and active-target identity fixes. It
+the facing, weapon selection, cooldown and active-target identity fixes. It
 does not claim that
 unverified behavior is a retail mismatch; items marked as coverage gaps need a
 representative simulation test before changing production code.
@@ -37,11 +37,16 @@ place.
 
 ### Attack facing gate and turn animation
 
-The shared movement step now switches to a stable Stand pose when propulsion is
-blocked by the facing window. The separate attack-facing tolerance is still a
-gap: melee and ranged windup callbacks advance without an attack-facing gate.
-Do not reuse `propWin` for that rule; establish the authoritative attack-facing
-tolerance before adding the gate and cover both melee and ranged transitions.
+The attack order uses `Misc.AttackHalfAngle` independently of the propulsion
+window. A mobile attacker turns at its own rate in Stand Ready before windup.
+A target that crosses behind it during windup can interrupt the swing without
+replacing the order. The weapon deadline survives. See [Attack facing](attack-damage.md#attack-facing-and-weapon-changes)
+for timing, fixed structures and tests.
+
+Direct attacks now select direct damage or missile delivery again after recovery.
+The transformation tests exercise ground to air and air to ground before the
+damage point. A change between profiles that use the same delivery method
+continues to use the existing windup timing.
 
 ### Target distance uses collision geometry
 
@@ -79,11 +84,8 @@ tests do not establish the full specification contract:
   no overlap or target-center deadlock, legal pathing, individual range stops,
   and continued approach by blocked units.
 - **Moving target chase:** test live direct-target following through an obstacle,
-  target reversal, target crossing behind the attacker, and target death. Check
+  target reversal across a route, and target death. Check
   that the explicit order never switches to a nearer enemy.
-- **Profile transform:** `attack_profile()` resolves compatibility from the
-  current target when used, but add a ground-to-air transform test proving an
-  incompatible swing is stopped and a compatible second profile is selected.
 - **Save during actual chase:** current save coverage verifies direct target
   and cooldown fields, but should save after a real canceled windup while the
   target is moving, then verify target identity, cooldown expiry, and route
