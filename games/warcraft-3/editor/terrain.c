@@ -146,9 +146,9 @@ static bool index_map(terrain_t *m, handle_t arc, uint32_t blocks) {
         if (!strcasecmp(n,ORE_MEMBER)) {
             if (ore_present(&m->book)) return false;
             buffer_t payload=read_member(arc,n,sizeof(m->book));
-            if (payload.size==sizeof(m->book)) memcpy(&m->book,payload.bytes,sizeof(m->book));
+            bool valid=ore_decode(&m->book,payload.bytes,payload.size);
             free(payload.bytes);
-            if (!ore_present(&m->book) || ore_validate(&m->book)) return false;
+            if (!valid || ore_validate(&m->book)) return false;
             s->saved_book=m->book;
             accounted++;
             continue;
@@ -437,11 +437,12 @@ static bool transfer_map(const terrain_t *m, handle_t target, bool verify) {
         free(owned.bytes);
     }
     if (ok && ore_present(&m->book)) {
+        uint32_t size=ore_size(&m->book);
         if (verify) {
-            buffer_t copy=read_member(target,ORE_MEMBER,sizeof(m->book));
-            ok=copy.size==sizeof(m->book) && !memcmp(copy.bytes,&m->book,sizeof(m->book));
+            buffer_t copy=read_member(target,ORE_MEMBER,size);
+            ok=copy.size==size && !memcmp(copy.bytes,&m->book,size);
             free(copy.bytes);
-        } else ok=SFileAddFileFromBuffer(target,ORE_MEMBER,&m->book,sizeof(m->book));
+        } else ok=SFileAddFileFromBuffer(target,ORE_MEMBER,&m->book,size);
     }
     SFileCloseArchive(source);
     return ok;

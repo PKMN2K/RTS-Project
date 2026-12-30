@@ -41,21 +41,25 @@ See [performance measurements](performance.md) for the equivalent standalone
 command and [model texture memory](memory.md#model-texture-memory) for asset advice.
 Keep the Windows DLLs next to both executables when packaging a portable build.
 
-## Create a spell and try it in a match
+## Make an ability and playtest it
 
-Launch the editor with an encounter near the first player's base.
+Select **Abilities** or press **Ctrl+B** on a new or imported map. A new project opens the template picker. Choose a template or **New ability from scratch**. Only the selected command slot is enabled. To try a map with all four examples already assigned and nearby opponents, run the following command with your archive directory.
 
 ```sh
-build/bin/worldeditor -data "$data" -tft --spell-demo --spells
+build/bin/worldeditor -data "$data" -tft --spell-demo -map AbilityLab --spells
 ```
 
-Use `-roc` for Reign of Chaos. This command creates a new SpellLab project in memory or reopens the existing one. Add `-map AnotherName` to start fresh. Choose **Spells** or press Ctrl+B on any new or imported map.
+Use `-roc` for Reign of Chaos. This opens an existing project of the same name and edition if one exists. Choose a fresh name to start another experiment.
 
-1. Choose Q, W, E or R. Click the name to replace it. Choose **Grant to** to assign a spell to the matching units for all active players. Set it to **Disabled** to leave that slot out. The first visit offers four presets. **Reset preset** replaces the selected slot only.
-2. Set the cast target, eligible side, ground or air layer, mana cost, cooldown, range and delivery. Homing requires a unit. A self cast is instant. A point has no primary unit unless a projectile intercepts one.
-3. Select an effect row. Change **Action** to add an effect. Shift-click a number's plus or minus button to change it by ten steps. Use **Up** and **Down** to change processing order and **Clear** to remove a row.
-4. Choose **Apply to map** to commit the draft as one undo step. Escape discards the draft. Save with Ctrl+S or press F5 to save and launch the game. Return to the editor after the match to adjust values and test again.
-5. In SpellLab, select a red Rifleman near the Town Hall. Use the lower command buttons to cast on the blue Grunts, a nearby patch of ground or an injured ally. The examples cost zero mana because Riflemen have no mana pool. Use a hero or a mana user to experiment with costs.
+1. Choose **Q**, **W**, **E** or **R**. Click a block in the diagram to see just its settings.
+2. Under **Button**, name the ability, select an icon, set **Grant to** and optionally type a tooltip. Leave the tooltip empty for a description that follows your edits. The name limit is 23 characters and the tooltip limit is 63. Choose **Disabled** to remove a command while keeping its settings.
+3. Under **Targets**, choose a unit, a point or the caster. Set the side for unit targeting or interception. The ground and air filter applies to recipients other than a direct Caster effect. Under **Casting**, set mana, cooldown, range and delivery. Homing needs a unit. Self casts are instant.
+4. Click an effect to edit it, or choose **+ Add effect** and pick an action. Select a value to type a number or choose from a list. Shift-click a stepper to move ten steps. **Show problem** takes you to the first invalid ability. Fix it before applying.
+5. Under **Visuals**, set the projectile and impact separately. Instant delivery skips the projectile. Changing the art leaves combat values and the command icon alone.
+6. Press **F5** to apply the draft, save the map and launch a test match. **Apply to map** returns to the editor without writing the map to disk. Press **Ctrl+S** there to save. Close a running match before retesting.
+7. Select a red Rifleman near the Town Hall in the example map. Try Q on a blue Grunt, W on nearby ground or E on an injured ally. The examples cost zero mana because Riflemen have no mana pool. Use a hero or a mana user to experiment with costs.
+
+**Undo** and **Redo** work inside a draft with Ctrl+Z and Ctrl+Y. Escape closes a picker or text edit first. Canceling a changed draft asks for confirmation. The applied draft is a single undo step in the map. A template replaces only the selected slot and detaches it from shared parts.
 
 | Slot | Example | Behavior |
 | --- | --- | --- |
@@ -63,6 +67,12 @@ Use `-roc` for Reign of Chaos. This command creates a new SpellLab project in me
 | W | Ember Field | Lands at the chosen point. Deals 22 damage to up to 12 enemies within 250 units every 0.7 seconds for four pulses. |
 | E | Life Surge | Heals up to five injured allies for 55 each, jumping up to 300 units per hop. Restores 20 mana to the caster if it has room. |
 | R | Arc Lance | Hits the first eligible enemy on the line for 85 damage. After 0.2 seconds, drains 35 mana from up to six enemies within 150 units of impact. |
+
+### Reuse part of an ability
+
+Choose **Targets**, **Casting**, **Effects** or **Visuals** and click **Reuse from...**. Pick another slot and choose **Copy once** for independent settings, or **Link** to share future edits in either direction. The inspector lists all other affected keys. **Make independent** keeps the current values and separates this slot. An Effects link shares the entire ordered list. Each button keeps its own name, command key, unit assignment, icon and tooltip.
+
+Try making R a lightning version of Q. On R, link **Targets** to Q, then link **Casting** and **Effects** to Q. Leave R's visuals and button alone. Increase the damage on Q and check the value on R. Select **Make independent** on R's Effects block and change its stun duration. Q retains its original stun and the two slots still share targeting and casting.
 
 ### Combining effects
 
@@ -76,9 +86,14 @@ An instant spell resolves at cast time. A homing missile follows its original ta
 
 ### Map and runtime details
 
-The optional `openrealm.spells` member is a 344-byte OSP1 record. The existing ORE1 document and the scenario's native spell data stay separate. Maps without this member keep their original behavior. These extra spells require the paired OpenRealm game. Keep the same map revision when resuming a match.
+The optional `openrealm.spells` map member stores the authoring data. Scenarios without it keep their original behavior. The ORE1 map document, imported scenario data, game save layout and network protocol are unchanged. Use this editor and its matching game together. Keep the same map revision when resuming a match.
 
-The ranged, melee and worker groups use the unit IDs in the new-map placement palette. Heroes and non-building mana users use game data. The game grants spells on spawn. Existing commands can compete for command-card space or hotkeys. Reserve the lower row and the spell IDs Zs01 through Zs04. Conflicting spell definitions disable the custom set and produce a diagnostic. Map scripts can issue a string order such as `call IssueTargetOrder(caster, "Zs01", enemy)` or `call IssuePointOrder(caster, "Zs02", x, y)` on a unit that has the matching spell. The editor supplies presets and a fixed effect vocabulary. It has no general-purpose trigger graph, custom missile art importer or automatic AI casting policy.
+- `common/editor_spells.h` defines the byte layout. OSP1 maps have a four-byte tag and four 85-byte rows. The editor preserves these 344 bytes until an ability draft is applied. OSP2 uses the same row layout followed by four 70-byte records for 624 bytes total. Older editors and games cannot read OSP2. Save a separate copy if you need the original.
+- Each slot owns the name, grant group and icon in its row, plus the tooltip in its own record. The first four bytes of each record select the casting, targeting, effects and visuals records independently by zero-based pool index. References address data directly. They never follow other references. The next two bytes select the missile and impact. The final 64 bytes hold the terminated tooltip. A private copy uses a free record in that pool when a shared record splits. A disabled slot may still share data.
+- `editor/spell_panel.c` owns the draft. `ore_decode` checks the length against the tag. `ore_problem` validates all raw indices before checking each resolved ability. The editor archive, terrain copy and game loader use the same checks. `game/skills/s_authored.c` resolves records into individual commands at installation. Gameplay never follows an editor link during a cast.
+- Use `make test-wc3-editor` for native and imported map history, malformed records and SDL input tests. The panel test uses the dummy video driver. Run `make test-wc3-engine WC3_PATTERN='wc3_spell.authored*'` to check grants, targeting, orders, costs, projectiles, timing and effects in both editions.
+
+The ranged, melee and worker groups use the unit IDs in the new-map placement palette. Heroes and non-building mana users use game data. The game grants spells on spawn. Existing commands can compete for command-card space or hotkeys. Reserve the lower row and the spell IDs Zs01 through Zs04. Conflicting spell definitions disable the custom set and produce a diagnostic. Map scripts can issue a string order such as `call IssueTargetOrder(caster, "Zs01", enemy)` or `call IssuePointOrder(caster, "Zs02", x, y)` on a unit that has the matching spell. The diagram provides fixed connections between five types of blocks, five effect actions and a choice of four icons, three missiles and four impacts from the installed data. It does not include arbitrary trigger wiring, custom asset import or automatic AI casting.
 
 ## Import an existing map
 
@@ -103,7 +118,7 @@ build/bin/worldeditor -data "$data" -tft -map Islands
 - WPM v0 has four pathing cells per axis for each terrain tile. The editor modifies only bit 0x02 or 0x08 across that 4 by 4 region. Undo snapshots include each touched vertex and its pathing region once per drag, capped at 64 strokes or 32 MiB.
 - The overview resolves terrain art via TerrainArt/Terrain.slk. It approximates water, elevation and tree cover. Blue circles show player starts, gold circles show mines and small white points show units when zoomed in. Placement markers are a read-only preview of supported W3do v7/v8 records. Scripts may spawn or move objects during play.
 - The editor rebuilds the archive with fresh bookkeeping and a five-byte openrealm.terrain marker containing ORT1 and the edition. The source archive stays untouched. The copy has no publisher signature. The editor compares every output payload with the expected bytes before publishing the temporary file and checks the last saved disk image before replacing it.
-- Imported object data, triggers, cameras, localized strings, scripts, shadows and baked minimap images are retained as supplied. The editor stores spell definitions separately from terrain and pathing changes. It does not regenerate baked images or change a campaign's mission sequence.
+- Imported object data, triggers, cameras, localized strings, scripts, shadows and baked minimap images are retained as supplied. The editor stores ability definitions separately from terrain and pathing changes. It does not regenerate baked images or change a campaign's mission sequence.
 
 ## New map scope and disk contract
 

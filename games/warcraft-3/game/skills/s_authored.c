@@ -4,6 +4,7 @@
 
 typedef struct {
     oreSpell_t def;
+    oreLook_t look;
     AbilityData_t row;
     char description[256];
 } authoredSpell_t;
@@ -15,21 +16,22 @@ static const uint32_t authored_ids[ORE_SLOTS]={
     MAKEFOURCC('Z','s','0','3'), MAKEFOURCC('Z','s','0','4')
 };
 
-static const struct {
-    const char *icon, *missile, *impact;
-} spell_art[]={
-    {"ReplaceableTextures\\CommandButtons\\BTNFireBolt.blp",
-     "Abilities\\Weapons\\FireBallMissile\\FireBallMissile.mdx",
-     "Abilities\\Spells\\Other\\Incinerate\\FireLordDeathExplode.mdx"},
-    {"ReplaceableTextures\\CommandButtons\\BTNBreathOfFire.blp",
-     "Abilities\\Weapons\\FireBallMissile\\FireBallMissile.mdx",
-     "Abilities\\Spells\\Human\\FlameStrike\\FlameStrike1.mdx"},
-    {"ReplaceableTextures\\CommandButtons\\BTNHealingWave.blp",
-     "Abilities\\Weapons\\FarseerMissile\\FarseerMissile.mdx",
-     "Abilities\\Spells\\Orc\\HealingWave\\HealingWaveTarget.mdx"},
-    {"ReplaceableTextures\\CommandButtons\\BTNChainLightning.blp",
-     "Abilities\\Spells\\Orc\\LightningBolt\\LightningBoltMissile.mdx",
-     "Abilities\\Spells\\Human\\ThunderClap\\ThunderClapCaster.mdx"}
+static const char *const spell_icon_path[]={
+    "ReplaceableTextures\\CommandButtons\\BTNFireBolt.blp",
+    "ReplaceableTextures\\CommandButtons\\BTNBreathOfFire.blp",
+    "ReplaceableTextures\\CommandButtons\\BTNHealingWave.blp",
+    "ReplaceableTextures\\CommandButtons\\BTNChainLightning.blp"
+};
+static const char *const spell_missile[]={
+    "Abilities\\Weapons\\FireBallMissile\\FireBallMissile.mdx",
+    "Abilities\\Weapons\\FarseerMissile\\FarseerMissile.mdx",
+    "Abilities\\Spells\\Orc\\LightningBolt\\LightningBoltMissile.mdx"
+};
+static const char *const spell_impact[]={
+    "Abilities\\Spells\\Other\\Incinerate\\FireLordDeathExplode.mdx",
+    "Abilities\\Spells\\Human\\FlameStrike\\FlameStrike1.mdx",
+    "Abilities\\Spells\\Orc\\HealingWave\\HealingWaveTarget.mdx",
+    "Abilities\\Spells\\Human\\ThunderClap\\ThunderClapCaster.mdx"
 };
 
 static authoredSpell_t const *authored_find(uint32_t code) {
@@ -61,7 +63,7 @@ cstring_t S_AuthoredText(cstring_t category, cstring_t field) {
     int i=s-authored;
     if (!strcmp(field,STR_TIP) || !strcmp(field,"Name")) return s->def.name;
     if (!strcmp(field,STR_UBERTIP)) return s->description;
-    if (!strcmp(field,STR_ART)) return spell_art[s->def.art].icon;
+    if (!strcmp(field,STR_ART)) return spell_icon_path[s->def.art];
     if (!strcmp(field,STR_BUTTONPOS)) return positions[i];
     if (!strcmp(field,STR_HOTKEY)) return keys[i];
     return NULL;
@@ -72,11 +74,14 @@ bool S_InstallBook(const oreBook_t *book) {
     memset(authored,0,sizeof(authored));
     if (!book) return true;
     if (!ore_present(book) || ore_validate(book)) return false;
+    oreBook_t nodes=*book;
+    ore_upgrade(&nodes);
     FOR_LOOP(i,ORE_SLOTS) {
         if (!book->spell[i].bind) continue;
         if (G_AbilityData(authored_ids[i])->id==authored_ids[i]) return false;
         authoredSpell_t *entry=authored+i;
-        entry->def=book->spell[i];
+        entry->def=ore_resolve(&nodes,i);
+        entry->look=ore_look(&nodes,i);
         const oreSpell_t *s=&entry->def;
         entry->row.id=authored_ids[i];
         entry->row.code=MAKEFOURCC('A','N','c','l');
@@ -106,6 +111,7 @@ bool S_InstallBook(const oreBook_t *book) {
                     "|n%s %g%s x%u",actions[e->kind],e->power*(e->kind==ORE_STUN?0.1:1.0),
                     e->kind==ORE_STUN?" s":"",e->repeat);
         }
+        if (nodes.node[i].tip[0]) strcpy(entry->description,nodes.node[i].tip);
     }
     book_active=true;
     return true;
@@ -116,7 +122,8 @@ void S_LoadBook(void) {
     S_InstallBook(NULL);
     void *bytes=Game_ReadMapFile(ORE_MEMBER,&length);
     if (!bytes) return;
-    if (length!=sizeof(oreBook_t) || !S_InstallBook(bytes))
+    oreBook_t book;
+    if (!ore_decode(&book,bytes,length) || !S_InstallBook(&book))
         fprintf(stderr,"World Editor: invalid spell definitions or conflicting Zs01-Zs04 IDs. Book disabled.\n");
     gi.MemFree(bytes);
 }
@@ -179,8 +186,9 @@ static void authored_apply(const oreStep_t *e, edict_t *caster, edict_t *target)
 
 /* Pick in stable edict order for equal distances. Select the whole pulse before
  * applying it so death triggers cannot change the chain mid-search. */
-static void authored_pulse(const oreSpell_t *s, const oreStep_t *e, edict_t *caster,
+static void authored_pulse(const authoredSpell_t *entry, const oreStep_t *e, edict_t *caster,
                            edict_t *primary, vec2_t center) {
+    const oreSpell_t *s=&entry->def;
     edict_t *picked[24];
     uint32_t births[24],count=0;
     if (e->scope==ORE_PRIMARY || e->scope==ORE_CASTER) {
@@ -208,7 +216,7 @@ static void authored_pulse(const oreSpell_t *s, const oreStep_t *e, edict_t *cas
         if (u->spawn_time!=births[i] || !authored_valid(caster,u,e->relation,s->layer) ||
             !authored_condition(e,u)) continue;
         if (e->scope==ORE_CHAIN)
-            G_SpawnModelEffect(spell_art[s->art].impact,&u->s.origin2,NULL,NULL,true);
+            G_SpawnModelEffect(spell_impact[entry->look.impact],&u->s.origin2,NULL,NULL,true);
         authored_apply(e,caster,u);
     }
 }
@@ -314,10 +322,10 @@ void S_AuthoredThink(edict_t *fx) {
         const oreStep_t *e=s->step+next;
         state->spell_pulses+=1u<<(4*next);
         if (!visual && e->scope!=ORE_CHAIN) {
-            G_SpawnModelEffect(spell_art[s->art].impact,&state->spell_aim,NULL,NULL,true);
+            G_SpawnModelEffect(spell_impact[entry->look.impact],&state->spell_aim,NULL,NULL,true);
             visual=true;
         }
-        authored_pulse(s,e,caster,S_SpellProjectileTarget(fx),state->spell_aim);
+        authored_pulse(entry,e,caster,S_SpellProjectileTarget(fx),state->spell_aim);
         if (!fx->inuse || S_SpellProjectileOwner(fx)!=caster) return;
     }
 }
@@ -338,7 +346,7 @@ void S_AuthoredCast(edict_t *caster, uint32_t code, spellTarget_t target) {
     fx->s.player=caster->s.player;
     fx->think=S_AuthoredThink;
     if (s->delivery!=ORE_INSTANT) {
-        fx->s.model=G_RegisterModel(spell_art[s->art].missile);
+        fx->s.model=G_RegisterModel(spell_missile[entry->look.missile]);
         G_InheritUnitTeamColor(fx,caster);
         G_StartProjectilePresentation(fx);
     }

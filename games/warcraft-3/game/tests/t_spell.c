@@ -395,6 +395,40 @@ static edict_t *book_test_effect(void) {
     return NULL;
 }
 
+TEST(wc3_spell, authored_module_links_resolve_before_grant_and_cast) {
+    oreBook_t book={0};
+    edict_t *caster=book_test_caster(0,&book);
+    edict_t *target=book_test_target(1,150,0);
+    ore_preset(&book,3,3);
+    ore_link(&book,3,0,ORE_CAST);
+    T_ASSERT(!S_InstallBook(&book)); /* Homing cannot target a point. */
+    ore_link(&book,3,0,ORE_TARGET);
+    ore_link(&book,3,0,ORE_EFFECTS);
+    book.spell[0].bind=ORE_OFF;
+    book.spell[0].step[0].power=43;
+    book.spell[0].cost=19;
+    book.node[3].look=(oreLook_t){.missile=1,.impact=2};
+    strcpy(book.node[3].tip,"Linked blast");
+    T_ASSERT(S_InstallBook(&book));
+    S_GrantBook(caster);
+    T_STREQ(S_AuthoredText("Zs04",STR_TIP),"Arc Lance");
+    T_STREQ(S_AuthoredText("Zs04",STR_UBERTIP),"Linked blast");
+    T_ASSERT(strstr(S_AuthoredText("Zs04",STR_ART),"BTNChainLightning")!=NULL);
+    T_ASSERT(!S_AuthoredText("Zs01",STR_TIP));
+    T_ASSERT(!unit_issuetargetorder(caster,"Zs04",caster));
+    T_ASSERT(unit_issuetargetorder(caster,"Zs04",target));
+    T_ASSERT(caster->mana.value==181);
+    edict_t *fx=book_test_effect();
+    T_NOT_NULL(fx);
+    if (fx) {
+        T_ASSERT(fx->s.model==G_RegisterModel("Abilities\\Weapons\\FarseerMissile\\FarseerMissile.mdx"));
+        level.time=1500;
+        G_RunEntity(fx);
+        T_ASSERT(target->health.value==457 && !book_test_effect());
+    }
+    S_InstallBook(NULL);
+}
+
 TEST(wc3_spell, authored_homing_tracks_movement_and_rejects_slot_reuse) {
     for (int reuse=0;reuse<2;reuse++) {
         oreBook_t book={0};

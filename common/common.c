@@ -139,7 +139,7 @@ static void FS_NormalizePath(cstring_t in, string_t out, uint32_t out_size) {
     if (!in) {
         return;
     }
-    snprintf(out, out_size, "%s", in);
+    snprintf(out, out_size, "%.*s", (int)(out_size-1), in);
     for (i = 0; out[i]; i++) {
         if (out[i] == '/') {
             out[i] = '\\';

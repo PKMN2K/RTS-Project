@@ -630,7 +630,7 @@ static void draw(void) {
     SDL_RenderSetClipRect(renderer,&(SDL_Rect){185,5,206,48});
     label(185,20,BOLD,TEXT,buf);
     SDL_RenderSetClipRect(renderer,NULL);
-    button(SPELLS,394,11,100,40,"Spells",false);
+    button(SPELLS,394,11,100,40,"Abilities",false);
     button(IMPORT,502,11,103,40,"Import",false);
     button(NEW,613,11,76,40,"New",false);
     button(OPEN,697,11,80,40,"Open",false);
@@ -721,12 +721,13 @@ static void event(SDL_Event e) {
     if (modal==SPELLS) {
         if (e.type==SDL_DROPFILE) { SDL_free(e.drop.file); return; }
         spellResult_t result=spells_event(&e);
-        if (result==SPELL_APPLY) {
+        if (result==SPELL_APPLY || result==SPELL_TEST) {
             if (terrain) terrain_edit_book(terrain,spells_draft());
             else edit_book(&doc,spells_draft());
             dialog(NONE);
-            message("Spells applied. Save or press F5 to play.",false);
-        } else if (result==SPELL_DISCARD || e.type==SDL_QUIT) dialog(NONE);
+            message("Abilities applied. Save or press F5 to play.",false);
+            if (result==SPELL_TEST) action(TEST);
+        } else if (result==SPELL_DISCARD) dialog(NONE);
         return;
     }
     if (e.type==SDL_DROPFILE) {

@@ -77,6 +77,8 @@ static void test_import(const char *dir, bool tft) {
     terrain_end(m);
     oreBook_t book={0};
     ore_preset(&book,1,1);
+    ore_preset(&book,0,0);
+    ore_link(&book,0,1,ORE_VISUAL);
     book.spell[1].cost=31;
     book.spell[1].step[0].condition=ORE_HAS_MANA;
     terrain_edit_book(m,&book);
@@ -158,7 +160,63 @@ static int check_installation(const char *dir, const char *data) {
     return passed==count ? 0 : 1;
 }
 
+/* Links address shared records, never another link. Even the original user
+ * can leave a group without rewriting the remaining buttons. */
+static void test_modules(void) {
+    oreBook_t b={0}, copy;
+    for (int i=0;i<ORE_SLOTS;i++) ore_preset(&b,i,i);
+    assert(!ore_validate(&b));
+    assert(ore_size(&b)==sizeof(b));
+    ore_link(&b,3,0,ORE_CAST);
+    int bad=-1;
+    assert(ore_problem(&b,&bad) && bad==3);
+    ore_link(&b,3,0,ORE_TARGET);
+    ore_link(&b,3,0,ORE_EFFECTS);
+    ore_link(&b,3,0,ORE_VISUAL);
+    assert(!ore_validate(&b));
+    assert(ore_resolve(&b,3).art==3 && ore_resolve(&b,3).delivery==ORE_HOMING);
+    assert(ore_look(&b,3).impact==0);
+    b.spell[0].step[0].power=92;
+    assert(ore_resolve(&b,3).step[0].power==92);
+    ore_link(&b,1,3,ORE_EFFECTS);
+    ore_copy(&b,0,0,ORE_EFFECTS);
+    b.spell[b.node[0].ref[ORE_EFFECTS]].step[0].power=40;
+    assert(ore_resolve(&b,0).step[0].power==40 && ore_resolve(&b,1).step[0].power==92);
+    ore_preset(&b,0,2);
+    assert(ore_resolve(&b,3).aim==ORE_UNIT && ore_resolve(&b,3).relation==ORE_ENEMY);
+    assert(ore_look(&b,3).impact==0 && ore_look(&b,0).impact==2);
+    ore_copy(&b,1,2,ORE_EFFECTS);
+    assert(ore_resolve(&b,1).step[0].kind==ORE_HEAL);
+    assert(ore_decode(&copy,&b,sizeof(b)) && !memcmp(&b,&copy,sizeof(b)));
+    assert(!ore_decode(&copy,&b,sizeof(b)-1) && !ore_decode(&copy,&b,ORE_V1_SIZE));
+    copy=b;
+    copy.node[1].ref[ORE_CAST]=ORE_SLOTS;
+    assert(ore_validate(&copy));
+    copy=b;
+    copy.node[3].look.impact=255;
+    assert(ore_validate(&copy));
+    copy=b;
+    copy.node[0].look.missile=255;
+    assert(ore_validate(&copy));
+    copy=b;
+    memset(copy.node[0].tip,'A',sizeof(copy.node[0].tip));
+    assert(ore_validate(&copy));
+    oreBook_t old={0};
+    for (int i=0;i<ORE_SLOTS;i++) ore_preset(&old,i,i);
+    memcpy(old.version,"OSP1",4);
+    assert(!ore_decode(&copy,&old,sizeof(old)));
+    assert(ore_decode(&copy,&old,ORE_V1_SIZE) && ore_size(&copy)==344);
+    assert(!ore_validate(&copy));
+    ore_upgrade(&copy);
+    for (int i=0;i<ORE_SLOTS;i++) {
+        oreSpell_t s=ore_resolve(&copy,i);
+        assert(!memcmp(&s,&old.spell[i],sizeof(s)));
+        assert(ore_look(&copy,i).impact==i);
+    }
+}
+
 int main(int argc, char **argv) {
+    test_modules();
     if (argc==3) return check_installation(argv[1],argv[2]);
     char err[256];
     assert(argc == 2);
@@ -196,10 +254,17 @@ int main(int argc, char **argv) {
         assert(load_map(argv[1], "River", tft, &loaded, err) && loaded.race[0] == 3);
         check_native(argv[1], tft);
         ore_preset(&doc.map.book,0,0);
+        memset(doc.map.book.node,0,sizeof(doc.map.book.node));
+        memcpy(doc.map.book.version,"OSP1",4);
+        assert(save_map(argv[1],"River",&doc.map,&loaded,err));
+        assert(load_map(argv[1],"River",tft,&loaded,err) && ore_size(&loaded.book)==ORE_V1_SIZE);
+        ore_upgrade(&doc.map.book);
+        ore_preset(&doc.map.book,3,3);
+        ore_link(&doc.map.book,3,0,ORE_EFFECTS);
         doc.map.book.spell[0].cost=37;
         assert(save_map(argv[1],"River",&doc.map,&loaded,err));
         assert(load_map(argv[1],"River",tft,&loaded,err));
-        assert(loaded.book.spell[0].cost==37);
+        assert(loaded.book.spell[0].cost==37 && ore_resolve(&loaded.book,3).step[0].power==65);
         doc.map.book.spell[0].step[0].repeat=255;
         assert(!save_map(argv[1],"River",&doc.map,&loaded,err));
         assert(load_map(argv[1],"River",tft,&loaded,err) && loaded.book.spell[0].step[0].repeat==1);

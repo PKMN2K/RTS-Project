@@ -221,7 +221,7 @@ static bool transfer(handle_t arc, const char *name, const map_t *map, bool read
     write_objects(s, map, false);
     write_script(s, map);
     if (ore_present(&map->book)) {
-        raw(s,&map->book,sizeof(map->book));
+        raw(s,&map->book,ore_size(&map->book));
         member(s,ORE_MEMBER);
     }
     bool ok = !s->failed;
@@ -243,9 +243,11 @@ static bool read_archive(const char *path, const char *name, bool tft, map_t *ou
     char members[sizeof(enhanced)];
     bool classic=read_exact(arc,"(listfile)",members,sizeof(expected)-1) &&
                  !memcmp(members,expected,sizeof(expected)-1);
+    uint8_t bytes[sizeof(oreBook_t)];
     bool spells=read_exact(arc,"(listfile)",members,sizeof(enhanced)-1) &&
                 !memcmp(members,enhanced,sizeof(enhanced)-1) &&
-                read_exact(arc,ORE_MEMBER,&data.map.book,sizeof(oreBook_t)) && ore_present(&data.map.book);
+                ((read_exact(arc,ORE_MEMBER,bytes,sizeof(bytes)) && ore_decode(&data.map.book,bytes,sizeof(bytes))) ||
+                 (read_exact(arc,ORE_MEMBER,bytes,ORE_V1_SIZE) && ore_decode(&data.map.book,bytes,ORE_V1_SIZE)));
     bool ok = (classic || spells) &&
         read_exact(arc, DOCUMENT, &data, 4+offsetof(map_t,book)) &&
         !memcmp(data.tag, VERSION, 4) && data.map.tft == tft &&
