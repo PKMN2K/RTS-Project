@@ -2,6 +2,18 @@
 
 This folder contains the original CASC installation in an AES-256 encrypted ZIP. It includes 444 files and excludes the CD key and key changer. The source ZIP and the converted OpenRealm data pack are separate downloads.
 
+## Reassemble the converted MPQs
+
+For standalone play, keep `Warcraft-III-MPQ.zip.001` through `.252`, `MPQSUMS` and `join_mpq.py` in this folder. Run `python3 join_mpq.py` or `py -3 join_mpq.py` on Windows. The script verifies every part and the complete ZIP. Leave 3.6 GB free for assembly and extraction.
+
+| Joined ZIP | Value |
+| --- | --- |
+| Name | `Warcraft-III-MPQ.zip` |
+| Size in bytes | 1,579,638,780 |
+| SHA-256 | `bbc362c6b4d4f83e7a12f1f9f959d2a5bb643f8a08fa246515d5a6157160b197` |
+
+Extract the archive with an AES-compatible utility and enter the project password locally. Use the extracted `Warcraft-III-MPQ` folder for both editions. The four larger download parts and the 252 GitHub parts form the same ZIP. Keep each set separate.
+
 ## Reassemble the source ZIP
 
 Check out the `warcraft-3-standalone` branch. Keep all 320 numbered parts, `SHA256SUMS` and `join_source.py` together. From this folder run the following command with Python 3.8 or later.
