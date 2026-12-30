@@ -134,6 +134,8 @@ TEST(wc3_spell, dark_ranger_black_arrow_missile_preserves_launch_snapshot) {
     edict_t *missile = NULL;
     uint32_t missile_index = 0;
     dr_black_setup(&fix);
+    fix.archer->data.UnitProfile = &(UnitProfile_t){ 0 }; /* base weapon does not home */
+    fix.enemy->s.origin.x = 316;
     fix.archer->unit_state->attack1.damageBase = 100;
     fix.archer->unit_state->attack1.numberOfDice = 0;
     fix.archer->unit_state->attack1.range = 600.0f;
@@ -164,9 +166,23 @@ TEST(wc3_spell, dark_ranger_black_arrow_missile_preserves_launch_snapshot) {
         T_FEQ(fix.archer->mana.value, 87.0f, 0.001f);
         T_ASSERT(G_SetUnitAutocast(fix.archer, DR_BLACK, false));
         fix.archer->unit_state->ranks[0].level = 2;
+        /* The empowered missile has its own homing flag and arc. Move the
+         * victim perpendicular to the first step after switching autocast off. */
+        G_RunEntity(missile);
+        T_FEQ(missile->s.origin.x, 79, 0.001f);
+        T_FEQ(missile->s.origin.z, G_UnitImpactZ(fix.enemy->class_id) * 0.25f + 59.25f, 0.001f);
+        fix.enemy->s.origin2 = MAKE(vec2_t, 79, 237);
+        FOR_LOOP(i, 3) {
+            level.time += FRAMETIME;
+            G_RunEntity(missile);
+        }
+        T_FEQ(missile->s.origin.y, 237, 0.001f);
+        T_ASSERT(missile->aiflags & AI_PROJECTILE_DEATH_PRESENTATION);
+        /* Once the death sequence starts, only the scheduler advances it. */
         FOR_LOOP(i, 100) {
             if (!g_edicts[missile_index].inuse) break;
-            SV_Physics_Toss(&g_edicts[missile_index]);
+            level.time += FRAMETIME;
+            G_RunEntity(&g_edicts[missile_index]);
         }
         T_ASSERT(!g_edicts[missile_index].inuse);
         T_FEQ(fix.archer->mana.value, 87.0f, 0.001f);

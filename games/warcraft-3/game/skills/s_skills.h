@@ -494,7 +494,7 @@ int S_SearingArrowDamage(edict_t *attacker, int damage);
 bool S_DestroyerOrbCommitAttack(edict_t *attacker, edict_t *target,
                                 uint32_t *ability, uint32_t *rank, int *bonus);
 int S_ColdArrowsDamage(edict_t *attacker, edict_t *target, int damage);
-cstring_t S_SearingArrowsMissileArt(edict_t *attacker);
+cstring_t S_SearingArrowsMissileArt(edict_t *attacker, uint32_t *missile_code);
 bool S_SearingArrowsIssueOrder(edict_t *attacker, edict_t *target, uint32_t ability);
 bool S_ColdArrowsIssueOrder(edict_t *attacker, edict_t *target, uint32_t ability);
 float S_ThornsDamageReturn(edict_t const *target, edict_t const *attacker, float damage);

@@ -2427,6 +2427,13 @@ typedef struct {
     uint32_t owner_spawn_time;
     uint32_t arrow_ability; /* empowered shot's concrete alias; 0 for ordinary attacks */
     uint32_t arrow_level; /* launch-time rank, unaffected by later learning/toggles */
+    uint32_t target_spawn_time; /* direct hit belongs to this incarnation, even for locked aim */
+    vec3_t aim; /* non-homing unit impact point, including model-local height */
+    float arc; /* authored peak rise per horizontal unit */
+    float arc_height; /* fixed for one leg, recomputed on reflection */
+    float base_z; /* interpolated impact baseline without the parabola */
+    float progress; /* fraction of this leg completed */
+    bool locked_aim;
     bool reflected;
 } attackMissile_t;
 
@@ -3425,6 +3432,7 @@ bool G_GetSaveMap(cstring_t filename, string_t map, uint32_t map_size);
 void G_HeroSaveLoadAuditFrame(void);
 void G_FormatHeroSaveSnap(edict_t const *hero, string_t out, uint32_t out_size);
 void G_RunTimers(void);
+void G_BeginAttackFlight(edict_t *ent);
 void G_StartProjectilePresentation(edict_t *ent);
 void G_AdvanceProjectilePresentation(edict_t *ent);
 void carrion_wave_think(edict_t *wave);

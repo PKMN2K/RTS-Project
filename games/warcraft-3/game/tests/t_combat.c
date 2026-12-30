@@ -3281,6 +3281,197 @@ TEST(wc3_combat, missile_splash_attack_order_selects_ranged_windup) {
 /* Metamorphosis uses the generic WPN_MSPLASH delivery path. This test
  * uses custom profile values rather than stock Edmm data, so the same route
  * also works for custom units and other Missile Splash attacks. */
+/* Launch through the attack damage point. Keep both weapons available so the
+ * second slot must be chosen from the victim's target mask. */
+static edict_t *flight_launch(UnitProfile_t const *profile, weaponType_t weapon, bool second) {
+    edict_t *source, *victim;
+    unitAttack_t *slot;
+    setup_test_world();
+    reset_entities();
+    ((mapInfo_t *)level.mapinfo)->players[0].playerType = kPlayerTypeHuman;
+    ((mapInfo_t *)level.mapinfo)->players[1].playerType = kPlayerTypeComputer;
+    source = alloc_test_unit(MAKEFOURCC('h','g','y','r'), 0, 0);
+    victim = alloc_test_unit(MAKEFOURCC('h','f','o','o'), 400, 0);
+    source->data.UnitProfile = profile;
+    source->goalentity = victim;
+    source->spawn_time = 91;
+    victim->s.player = 1;
+    victim->spawn_time = 92;
+    source->unit_state->attack_target_spawn_time = victim->spawn_time;
+    victim->health.value = victim->health.max_value = 500;
+    victim->targtype = TARG_GROUND;
+    victim->unit_state->defense_type = 7;
+    victim->s.origin.z = 80 - G_UnitImpactZ(victim->class_id);
+    source->unit_state->attack1.type = ATK_PIERCE;
+    source->unit_state->attack1.targetsAllowed = WC3_TARGET_FLAG_AIR;
+    slot = second ? &source->unit_state->attack2 : &source->unit_state->attack1;
+    *slot = MAKE(unitAttack_t, .weapon = weapon, .type = ATK_CHAOS, .damageBase = 100,
+                 .targetsAllowed = WC3_TARGET_FLAG_GROUND, .range = 600, .damagePoint = 0.1f,
+                 .cooldown = 1, .areaFull = 20, .areaMedium = 60, .areaSmall = 100,
+                 .factorMedium = 0.5f, .factorSmall = 0.25f);
+    slot->projectile.speed = 1000;
+    slot->projectile.arc = profile->attack[second].arc;
+    slot->projectile.model = G_RegisterModel("TestUI\\Models\\anim_projectile.mdx");
+    attack_ranged(source);
+    source->wait = 0.01f;
+    source->currentmove->think(source);
+    FILTER_EDICTS(ent, ent->owner == source && ent->movetype == MOVETYPE_FLYMISSILE) return ent;
+    return NULL;
+}
+
+TEST(wc3_combat, flight_arc_keeps_horizontal_speed_and_hits_on_exact_frame) {
+    UnitProfile_t profile = { .attack = {{ .arc = 0.25f, .homing = true }} };
+    edict_t *shot = flight_launch(&profile, WPN_MISSILE, false);
+    T_NOT_NULL(shot);
+    if (!shot) return;
+    edict_t *victim = shot->goalentity;
+    shot->owner->unit_state->attack1.projectile.arc = 0;
+    /* Baseline rises 20 per tick. Arc adds 75, 100, 75 and zero. */
+    float const z[] = { 95, 140, 135, 80 };
+    FOR_LOOP(i, 4) {
+        level.time += FRAMETIME;
+        G_RunEntities();
+        T_FEQ(shot->s.origin.x, (i + 1) * 100, 0.001f);
+        T_FEQ(shot->s.origin.z, z[i], 0.001f);
+        T_FEQ(victim->health.value, i == 3 ? 400 : 500, 0.001f);
+    }
+    T_ASSERT(shot->aiflags & AI_PROJECTILE_DEATH_PRESENTATION);
+    G_RunEntity(shot);
+    T_FEQ(victim->health.value, 400, 0.001f);
+}
+
+TEST(wc3_combat, flight_second_weapon_tracks_turn_and_new_altitude) {
+    UnitProfile_t profile = { .attack = {{ .homing = false }, { .arc = 0.15f, .homing = true }} };
+    edict_t *shot = flight_launch(&profile, WPN_MISSILE, true);
+    T_NOT_NULL(shot);
+    if (!shot) return;
+    edict_t *victim = shot->goalentity;
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.z, 65, 0.001f);
+    profile.attack[1].homing = false;
+    victim->s.origin = MAKE(vec3_t, 100, 300, 200 - G_UnitImpactZ(victim->class_id));
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.x, 100, 0.001f);
+    T_FEQ(shot->s.origin.y, 100, 0.001f);
+    T_FEQ(shot->s.angle, M_PI / 2, 0.001f);
+    T_FEQ(shot->s.origin.z, 140, 0.001f);
+    G_RunEntity(shot);
+    T_FEQ(victim->health.value, 500, 0.001f);
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.z, 200, 0.001f);
+    T_FEQ(victim->health.value, 400, 0.001f);
+}
+
+TEST(wc3_combat, flight_nonhoming_direct_shot_keeps_aim_and_victim_across_save) {
+    UnitProfile_t profile = { .attack = {{ .homing = true }, { .arc = 0.25f, .homing = false }} };
+    cstring_t filename = Test_TempPath("wc3-flight.bin");
+    edict_t *shot = flight_launch(&profile, WPN_MISSILE, true);
+    T_NOT_NULL(shot);
+    if (!shot) return;
+    edict_t *victim = shot->goalentity;
+    G_RunEntity(shot);
+    victim->s.origin.y = 250;
+    victim->s.origin.z += 150;
+    T_ASSERT(WriteGame(filename));
+    G_RunEntity(shot);
+    G_RunEntity(shot);
+    T_ASSERT(ReadGame(filename));
+    remove(filename);
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.x, 200, 0.001f);
+    T_FEQ(shot->s.origin.y, 0, 0.001f);
+    T_FEQ(shot->s.origin.z, 140, 0.001f);
+    G_RunEntity(shot);
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.y, 0, 0.001f);
+    T_FEQ(shot->s.origin.z, 80, 0.001f);
+    T_FEQ(victim->health.value, 400, 0.001f);
+}
+
+TEST(wc3_combat, flight_nonhoming_splash_resolves_at_launch_aim_with_outer_falloff) {
+    UnitProfile_t profile = { 0 };
+    edict_t *shot = flight_launch(&profile, WPN_MSPLASH, false);
+    T_NOT_NULL(shot);
+    if (!shot) return;
+    edict_t *victim = shot->goalentity;
+    edict_t *near = make_combat_unit(victim->class_id, 500, 400, 0);
+    near->s.player = victim->s.player;
+    near->targtype = TARG_GROUND;
+    near->unit_state->defense_type = 7;
+    victim->s.origin.y = 250;
+    FOR_LOOP(i, 4) G_RunEntity(shot);
+    T_FEQ(shot->s.origin.y, 0, 0.001f);
+    T_FEQ(near->health.value, 400, 0.001f);
+    T_FEQ(victim->health.value, 475, 0.001f);
+}
+
+TEST(wc3_combat, flight_zero_outer_factor_suppresses_full_damage_fallback) {
+    UnitProfile_t profile = { 0 };
+    edict_t *shot = flight_launch(&profile, WPN_MSPLASH, false);
+    T_NOT_NULL(shot);
+    if (!shot) return;
+    edict_t *victim = shot->goalentity;
+    G_GetArtillery(shot)->factor_small = 0;
+    victim->s.origin.y = 250;
+    FOR_LOOP(i, 4) G_RunEntity(shot);
+    T_ASSERT(shot->aiflags & AI_PROJECTILE_DEATH_PRESENTATION);
+    T_FEQ(victim->health.value, 500, 0.001f);
+}
+
+TEST(wc3_combat, flight_receding_target_does_not_restart_arc_or_overshoot) {
+    UnitProfile_t profile = { .attack = {{ .arc = 0.25f, .homing = true }} };
+    edict_t *shot = flight_launch(&profile, WPN_MISSILE, false);
+    T_NOT_NULL(shot);
+    if (!shot) return;
+    edict_t *victim = shot->goalentity;
+    victim->s.origin.z = -G_UnitImpactZ(victim->class_id);
+    G_RunEntity(shot);
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.z, 100, 0.001f);
+    victim->s.origin.x = 1200;
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.z, 99, 0.001f);
+    victim->s.origin.x = 285;
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.x, 285, 0.001f);
+    T_FEQ(shot->s.origin.z, 0, 0.001f);
+    T_FEQ(victim->health.value, 400, 0.001f);
+}
+
+TEST(wc3_combat, flight_artillery_uses_ground_arc_even_with_homing_flag) {
+    UnitProfile_t profile = { .attack = {{ .arc = 0.35f, .homing = true }} };
+    edict_t *shot = flight_launch(&profile, WPN_ARTILLERY, false);
+    T_NOT_NULL(shot);
+    if (!shot) return;
+    edict_t *victim = shot->goalentity;
+    float const ground = CM_GetHeightAtPoint(400, 0);
+    victim->s.origin.y = 300;
+    G_RunEntity(shot);
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.z, ground * 0.5f + 140, 0.001f);
+    G_RunEntity(shot);
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.y, 0, 0.001f);
+    T_FEQ(shot->s.origin.z, ground, 0.001f);
+    T_FEQ(victim->health.value, 500, 0.001f);
+}
+
+TEST(wc3_combat, flight_recycled_target_cannot_inherit_direct_damage) {
+    UnitProfile_t profile = { 0 };
+    FOR_LOOP(i, 2) {
+        profile.attack[0].homing = i != 0;
+        edict_t *shot = flight_launch(&profile, WPN_MISSILE, false);
+        T_NOT_NULL(shot);
+        if (!shot) return;
+        edict_t *victim = shot->goalentity;
+        G_RunEntity(shot);
+        victim->spawn_time++;
+        FOR_LOOP(tick, 6) G_RunEntity(shot);
+        T_FEQ(victim->health.value, 500, 0.001f);
+        T_ASSERT(!shot->inuse || shot->movetype != MOVETYPE_FLYMISSILE);
+    }
+}
+
 TEST(wc3_combat, missile_splash_launches_homing_projectile_and_snapshots_damage_bands) {
     UnitWeapons_t weapons = { .attacksEnabled = 1, .attack1 = { .areaTargets = WC3_TARGET_FLAG_GROUND } };
     edict_t *attacker, *target, *bystander, *ally, *missile = NULL;
@@ -3294,6 +3485,7 @@ TEST(wc3_combat, missile_splash_launches_homing_projectile_and_snapshots_damage_
     ally = make_combat_unit(MAKEFOURCC('h','f','o','o'), 500.0f, 300.0f, 90.0f);
     attacker->s.player = ally->s.player = 0;
     target->s.player = bystander->s.player = 1;
+    attacker->data.UnitProfile = &(UnitProfile_t){ .attack = {{ .homing = true }} };
     attacker->data.UnitWeapons = &weapons;
     attacker->goalentity = target;
     attacker->unit_state->attack1.weapon = WPN_MSPLASH;

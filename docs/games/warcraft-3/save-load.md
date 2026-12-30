@@ -1370,3 +1370,16 @@ Existing map files remain readable.
 `wc3_spell.authored_self_cast_and_save_between_pulses` verifies that saving
 after the first mana pulse and loading again preserves the next two deadlines
 and retires the effect after the last pulse.
+
+## Attack missile flight
+
+Native version 158 and browser version 18 save the original target identity,
+locked aim point, homing choice, arc coefficient, peak rise, vertical baseline
+and progress in `attackMissile_t`. A reflected missile saves the return leg.
+Artillery continues to use `channel.origin` and `channel.target_spawn_time`.
+Earlier in-progress match saves fail the version check. Map formats are unchanged.
+
+`wc3_combat.flight_nonhoming_direct_shot_keeps_aim_and_victim_across_save`
+moves the target after release, saves on the first tick, runs ahead and
+reloads. The missile must resume the same arc to the original aim point
+and apply one direct hit to the moving unit.

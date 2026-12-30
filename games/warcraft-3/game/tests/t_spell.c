@@ -6697,12 +6697,26 @@ TEST(wc3_spell, defend_projectile_retargets_to_unit_source_and_cannot_reflect_tw
 	attacker->unit_state->attack1.type = ATK_PIERCE; unit_addstatus(target, "Adef", 1);
 	missile->owner = attacker; missile->goalentity = target; missile->movetype = MOVETYPE_FLYMISSILE;
 	G_InitMissile(missile); missile->missile->attack_type = ATK_PIERCE;
-	missile->velocity = 100000.0f; missile->damage = 100; missile->s.origin = target->s.origin;
+	attacker->spawn_time = 123;
+	missile->missile->owner_spawn_time = attacker->spawn_time;
+	missile->missile->arc = 0.25f;
+	missile->missile->locked_aim = true;
+	missile->velocity = 0.5f;
+	missile->damage = 100;
+	missile->s.origin.x = 70;
+	G_BeginAttackFlight(missile);
 	SV_Physics_Toss(missile);
 	T_ASSERT(missile->inuse); T_ASSERT(missile->missile->reflected); T_ASSERT(missile->goalentity == attacker);
 	T_FEQ(target->health.value, target_hp, 0.001f);
+	T_FEQ(missile->s.origin.x, 100, 0.001f);
+	T_EQ(missile->missile->target_spawn_time, attacker->spawn_time);
+	T_ASSERT(!missile->missile->locked_aim);
 
-	missile->s.origin = attacker->s.origin;
+	float const midpoint = (missile->s.origin.z + attacker->s.origin.z + G_UnitImpactZ(attacker->class_id)) * 0.5f;
+	SV_Physics_Toss(missile);
+	T_FEQ(missile->s.origin.x, 50, 0.001f);
+	T_FEQ(missile->s.origin.z, midpoint + 25, 0.001f);
+	T_FEQ(attacker->health.value, attacker_hp, 0.001f);
 	SV_Physics_Toss(missile);
 	T_ASSERT(!missile->inuse); T_ASSERT(attacker->health.value < attacker_hp);
 
@@ -6927,12 +6941,15 @@ TEST(wc3_spell, searing_arrows_adds_authored_damage_and_spends_mana_per_attack) 
     T_NULL(client->menu.on_entity_selected);
     T_ASSERT(attacker->goalentity == target);
     T_ASSERT(!G_UnitAutocastIsOn(attacker, MAKEFOURCC('A','H','f','a')));
-    T_STREQ(S_SearingArrowsMissileArt(attacker), "Abilities\\Weapons\\SearingArrow\\Missile.mdl");
+    uint32_t missile_code;
+    T_STREQ(S_SearingArrowsMissileArt(attacker, &missile_code), "Abilities\\Weapons\\SearingArrow\\Missile.mdl");
+    T_EQ(missile_code, MAKEFOURCC('A','H','f','a'));
     T_FEQ(attacker->mana.value, 30.0f, 0.001f);
     S_ResolveAttackHit(attacker, target, 100);
     T_FEQ(attacker->mana.value, 23.0f, 0.001f);
     T_FEQ(target->health.value, 880.0f, 0.001f);
-    T_NULL(S_SearingArrowsMissileArt(attacker));
+    T_NULL(S_SearingArrowsMissileArt(attacker, &missile_code));
+    T_EQ(missile_code, 0u);
     S_ResolveAttackHit(attacker, target, 100);
     T_FEQ(attacker->mana.value, 23.0f, 0.001f);
     T_FEQ(target->health.value, 780.0f, 0.001f);
@@ -6946,14 +6963,15 @@ TEST(wc3_spell, searing_arrows_adds_authored_damage_and_spends_mana_per_attack) 
     G_ClientCommand(clent, 2, (cstring_t[]){ "autocast", "AHfa" });
     T_ASSERT(G_UnitAutocastIsOn(attacker, MAKEFOURCC('A','H','f','a')));
     attacker->mana.value = 7.0f;
-    T_STREQ(S_SearingArrowsMissileArt(attacker), "Abilities\\Weapons\\SearingArrow\\Missile.mdl");
+    T_STREQ(S_SearingArrowsMissileArt(attacker, &missile_code), "Abilities\\Weapons\\SearingArrow\\Missile.mdl");
     S_ResolveAttackHit(attacker, target, 100);
     T_FEQ(attacker->mana.value, 0.0f, 0.001f);
     T_FEQ(target->health.value, 660.0f, 0.001f);
     S_ResolveAttackHit(attacker, target, 100);
     T_FEQ(attacker->mana.value, 0.0f, 0.001f);
     T_FEQ(target->health.value, 560.0f, 0.001f);
-    T_NULL(S_SearingArrowsMissileArt(attacker));
+    T_NULL(S_SearingArrowsMissileArt(attacker, &missile_code));
+    T_EQ(missile_code, 0u);
 
     G_SetSLKRows("AbilityData", old);
     free_slk_rows(rows);

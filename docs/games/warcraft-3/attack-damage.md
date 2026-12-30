@@ -32,23 +32,58 @@ travelling between targets; see [Moon Glaive](moon-glaive.md).
 
 `WPN_ARTILLERY` shares the physical projectile launch path instead of falling through the melee resolver. The unit-level authored `minRange` is a real dead zone: a mobile attacker backs away until the target is outside it, while a holding/immobile attacker cannot fire. At the attack damage point an artillery unit target is converted to a fixed point, matching Warsmash's `CBehaviorAttack`: the missile flies to that snapshot even if the original unit moves afterward. The projectile snapshots its attack type, splash bands, factors, and matching `splashTargs` mask at launch, so later orders or target selection cannot change impact behavior. Impact then applies those values around the fixed point. If the original unit target is still inside the blast, it retains the ordinary primary-hit pipeline; secondary victims (and all victims of Attack Ground, which has no primary unit) receive physical splash damage without duplicating primary-only orb/lifesteal/cleave behavior. `CmdAttackGround` uses the same point-target projectile/splash path and is exposed only for the implemented `WPN_ARTILLERY` class. Attack Ground approach/retreat steps consult Move-owned `S_UnitCanTranslate` (immobile, Cyclone, Roots, Ensnare, Purge pause) every tick: a locked unit holds its firing point without translating or cancelling, and still fires in-range points.
 
-`WPN_MSPLASH` uses that same server-owned missile launch/presentation pipeline,
-with the transformed Demon Hunter (`AEme`, `Edmm`) as the stock example. Unlike
-artillery it follows its unit target and resolves splash around the *arrival*
-position. The launch snapshots raw damage, attack type, three splash radii and
-medium/small factors, and the authored `splashTargs` mask from the selected
-Attack 1/2 profile. The transformed unit's own `Missileart`, `Missilespeed`,
-and launch offset select projectile appearance, speed, and origin rather than
-hardcoded Demon Hunter asset names; stock Demon Hunter missile art resolves to
-`Abilities\Weapons\DemonHunterMissile\DemonHunterMissile.mdx`. Secondary
-victims must be enemies and have a matching splash target flag. The primary
-victim uses the normal attack-hit pipeline exactly once; if it is excluded from
-the splash enumeration it still takes one ordinary primary hit. Artillery keeps
-its existing fixed-point policy, and only artillery supports Attack Ground.
-The current generic missile mover still treats unit-target missiles as homing
-and uses straight-line 3D motion: authored `MissileHoming=false` and visual
-`Missilearc` trajectories remain separate projectile-physics gaps. Other missile
-variants (bounce, line) remain separate work.
+### Weapon flight and moving targets
+
+Both editions use the selected weapon's `Missilearc` (`uma1`, `uma2`),
+`MissileHoming` (`umh1`, `umh2`) and `Missilespeed` (`ua1z`, `ua2z`).
+`fire_rocket` captures the delivery settings at the damage point. A later
+order, morph or change of weapon cannot redirect an existing shot.
+Black Arrow, Searing Arrows, the Destroyer orb and Burning Oil may override
+the speed, arc or homing flag individually. Missing fields preserve the
+weapon setting. A zero arc flattens the shot and a zero homing flag locks
+its aim. An empowered artillery attack still flies to its ground point.
+
+| Weapon | Where the missile lands | Who takes damage |
+|---|---|---|
+| Homing direct missile | Current unit origin plus `impactZ` | Original unit |
+| Non-homing direct missile | Unit impact point captured at release | Original unit, even when it moves |
+| Missile Splash | Live or captured unit impact point according to homing | Primary and eligible enemies around the landing point |
+| Artillery, Artillery Line and Attack Ground | Captured map point at terrain height | Units within the blast or applicable line |
+
+A freed or replaced target cannot redirect a homing missile or inherit its
+direct hit. A locked shot can finish at its saved point. A different unit
+standing there can receive area damage as a secondary victim.
+
+`WPN_MSPLASH` records the attack type, radii, factors and `splashTargs` at
+launch. A non-homing splash weapon measures the distance to its saved point, including
+unit collision radii. A primary beyond the rings receives the outer factor,
+including zero. The primary still gets one direct hit if the splash mask
+excludes its type. Secondary victims must be enemies within a damage ring.
+
+Check the active map data when comparing editions. In the converted 1.31
+archives, `Custom_V0/Units/NightElfUnitFunc.txt` omits `MissileHoming` for
+the transformed Demon Hunter (`Edmm`) and spells speed `Missilspeed`.
+`Custom_V1` enables homing for the same unit. Test by moving the target
+after release and putting a second enemy at its previous position. The
+second enemy takes full splash with `umh1=0` and escapes with `umh1=1`
+if the new impact point is outside all rings. The same override works on
+a Reign of Chaos or Frozen Throne map.
+
+`G_BeginAttackFlight` measures the horizontal distance from the transformed
+launch offset. The peak rise is that distance times the arc setting.
+Each server tick consumes a fraction of the remaining horizontal distance
+and the same fraction of the remaining vertical baseline and progress.
+For progress `t`, add `4 * peak * t * (1 - t)` to the baseline. This keeps
+the arc independent of terrain height and avoids a second climb when a
+homing target turns away. Arrival includes the exact final step. A shot
+with no horizontal distance or no positive speed resolves on its first tick.
+
+Run `wc3_combat.flight_*` in both editions. The tests cover the scheduled
+flight, a turn with a change in altitude, independent Attack 2 settings,
+fixed artillery, splash falloff, target reuse and a save during flight.
+The flight model follows community observations about [arc height](https://www.hiveworkshop.com/threads/missile.265370/page-5),
+[direct missile hits](https://www.hiveworkshop.com/threads/medieval-strategy-overhaul.290934/page-3) and [splash falloff](https://www.hiveworkshop.com/threads/producer-update-natives-list.301405/page-7).
+Exact retail trajectories have not been measured frame by frame.
 
 `T_Damage()` ignores targets whose life is already zero, and `unit_die()` is a one-shot transition once `SVF_DEADMONSTER` is set. This matters for simultaneous or near-simultaneous missile impacts: only the first lethal hit may publish WC3 death events, so map-authored death/loot triggers cannot run twice for the same corpse.
 
@@ -59,8 +94,9 @@ hit resolves. Data F is a 0..100 chance and is gated by
 `Misc.DefendDeflection`. Piercing uses Data G as the successful-deflection
 damage-taken factor; Magic/Spells uses Data H. A unit-source success retargets
 the same missile edict to its original owner and sets
-`projectile_reflected`, preventing a second return. A building-source success
-consumes the missile rather than reflecting it into the structure. The flag and
+`missile->reflected`, preventing a second return. A fresh homing leg
+starts at the contact point with the original arc coefficient and the
+attacker's target identity. A building-source success consumes the shot. The flag and
 projectile target/owner references cross save/load, so a return flight remains
 semantically the same after loading.
 
@@ -84,7 +120,7 @@ For each `unitAttack_t`:
 - `temporaryDamageBonus`: item/temporary modifier added to each roll but not folded into the base range.
 - `cooldown`, `damagePoint`, `backswingPoint`: attack-cycle timing.
 - `range`, `rangeBuffer`: true weapon range and cooldown-only movement hysteresis.
-- splash metadata (`Farea`/`Harea`/`Qarea`, `Hfact`/`Qfact`, `splashTargs`) is consumed by fixed `WPN_ARTILLERY` and homing `WPN_MSPLASH` paths; `WPN_MBOUNCE` chains secondary hits immediately and currently lacks secondary missile presentation, while line attacks remain a gap.
+- splash metadata (`Farea`/`Harea`/`Qarea`, `Hfact`/`Qfact`, `splashTargs`) is consumed by fixed `WPN_ARTILLERY` and unit-targeted `WPN_MSPLASH` paths; `WPN_MBOUNCE` chains secondary hits immediately and currently lacks secondary missile presentation, while line attacks remain a gap.
 
 ### Attack facing and weapon changes
 
@@ -274,11 +310,17 @@ These affect existing owned units and newly spawned units that inherit already-r
 
 ## Missile Presentation
 
-Ranged Attack 1 missiles remain ordinary server entities with `MOVETYPE_FLYMISSILE`; the renderer does not own a parallel WC3-only projectile object. `G_StartProjectilePresentation()` initializes presentation state when the missile spawns: the entity is non-selectable, does not cast a unit shadow, and starts with authored `Birth` when available, then switches to `Stand` for travel. Models without `Birth` start in `Stand`. `SV_Physics_Toss()` advances the sequence while the missile is in flight. Ordinary missiles continue to update yaw from their current homing direction every simulation frame; artillery missiles instead carry `AI_PROJECTILE_FIXED_TARGET` plus the launch-time point in `channel.origin`, so they no longer depend on a moving/freed target entity. The existing snapshot `model`/`frame`/`angle` fields remain sufficient for presentation, and the fixed point rides in already-persisted edict state rather than adding a client-only projectile object. Attack and spell missiles also inherit the firing unit's existing `s.player`, allowing the client MDX renderer to resolve replaceable team-colour textures from the correct source player just as it does for ordinary entities.
+Both weapon slots use ordinary `MOVETYPE_FLYMISSILE` entities.
+`G_StartProjectilePresentation()` disables selection and shadows, starts
+an authored `Birth` sequence when available and switches to `Stand` for
+travel. `SV_Physics_Toss()` updates world position, yaw and animation.
+The existing entity snapshot carries the arc through Z and the firing
+player through `s.player` for team colour. Orientation remains yaw-only.
 
-This is important for Warcraft missile MDX files whose visible geosets/emitters begin in a sequence interval above frame zero. Merely assigning the registered missile model with `frame == 0` can leave a valid projectile simulation entity visually empty. Spell missiles using the same `MOVETYPE_FLYMISSILE` path receive the same initialization rather than maintaining a second animation policy.
-
-The current implementation still moves the simulation entity on a straight three-dimensional line toward the target. Authored projectile arc/pitch and a post-impact `Death` presentation are separate fidelity gaps; they are not approximated here because the current `entityState_t` Warcraft path has only yaw orientation and frees basic attack missiles immediately when damage resolves.
+At impact, the server places the missile at its endpoint before running
+reactions and damage. An authored `Death` sequence may continue without
+repeating damage. Spell missiles retain their individual end callbacks
+and travel rules. The weapon arc does not change scripted spell movement.
 
 ## Night Elf Impaling Bolt / Vorpal Blades (`Repb`)
 

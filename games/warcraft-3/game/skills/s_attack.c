@@ -170,12 +170,12 @@ typedef struct {
     edict_t *target;
     vec2_t const *fixed_target;
     vec3_t start;
-    vec3_t dir;
-    uint32_t speed;
+    float speed;
     uint32_t model;
     uint32_t damage;
     uint32_t attack_type;
-    uint32_t arrow_ability;
+    uint32_t missile_ability; /* appearance and flight overrides */
+    uint32_t arrow_ability; /* committed Black Arrow hit effect */
     uint32_t arrow_level;
     unitAttack_t const *attack;
     uint32_t area_targets;
@@ -253,19 +253,33 @@ bool S_AttackProfileIsMelee(unitAttack_t const *attack) {
 }
 #define ACTIVE_ATTACK(ent) attack_profile((ent), (ent)->goalentity)
 
+/* An empowered shot can replace individual flight settings. An omitted
+ * setting keeps the weapon value. An explicit zero arc or homing flag wins. */
+static void attack_override_flight(edict_t *rocket, uint32_t code) {
+    cstring_t const speed_text = S_SpellString(code, "Missilespeed", 0);
+    cstring_t const arc_text = S_SpellString(code, "Missilearc", 0);
+    cstring_t const homing = S_SpellString(code, "MissileHoming", 0);
+    float const speed = speed_text ? (float)atof(speed_text) : 0.0f;
+
+    if (isfinite(speed) && speed > 0.0f) rocket->velocity = speed / 1000.0f;
+    if (arc_text && *arc_text) {
+        float const arc = (float)atof(arc_text);
+        if (isfinite(arc)) rocket->missile->arc = arc;
+    }
+    if (homing && *homing && !(rocket->aiflags & AI_PROJECTILE_FIXED_TARGET))
+        rocket->missile->locked_aim = !atoi(homing) && strcasecmp(homing, "true");
+}
+
 /* Spawn a projectile entity aimed at desc->target.
  * The entity is given MOVETYPE_FLYMISSILE so that SV_Physics_Toss() in
  * g_phys.c will move it each frame until it reaches the target. */
 void fire_rocket(edict_t *ent, rocketDesc_t const *desc) {
     edict_t *rocket;
-    vec2_t aim;
 
     if (!ent || !desc || (!desc->target && !desc->fixed_target)) return;
     rocket = G_Spawn();
     if (!rocket) return;
-    aim = desc->fixed_target ? *desc->fixed_target : desc->target->s.origin2;
     rocket->s.origin = desc->start;
-    rocket->s.angle = atan2f(aim.y - desc->start.y, aim.x - desc->start.x);
     rocket->s.model = desc->model;
     rocket->s.player = ent->s.player;
     G_InheritUnitTeamColor(rocket, ent);
@@ -276,6 +290,14 @@ void fire_rocket(edict_t *ent, rocketDesc_t const *desc) {
     rocket->missile->owner_spawn_time = ent->spawn_time;
     rocket->missile->arrow_ability = desc->arrow_ability;
     rocket->missile->arrow_level = desc->arrow_level;
+    if (desc->attack) {
+        /* Orb-derived weapons inherit Attack 1. Artillery always uses its
+         * channel point, even when the unit profile enables homing. */
+        uint32_t const slot = desc->attack == &ent->unit_state->attack2;
+        float const arc = desc->attack->projectile.arc;
+        rocket->missile->arc = isfinite(arc) ? arc : 0.0f;
+        rocket->missile->locked_aim = !desc->fixed_target && !ent->data.UnitProfile->attack[slot].homing;
+    }
     if (desc->fixed_target) {
         rocket->aiflags |= AI_PROJECTILE_FIXED_TARGET;
         channel_t *cast = G_AddChannel(rocket);
@@ -307,8 +329,8 @@ void fire_rocket(edict_t *ent, rocketDesc_t const *desc) {
     } else {
         rocket->goalentity = desc->target;
     }
-    /* Missile Splash follows a unit instead of the artillery impact point.
-     * Both weapons snapshot their splash profile when the projectile launches,
+    if (desc->missile_ability) attack_override_flight(rocket, desc->missile_ability);
+    /* Both weapons snapshot their splash profile when the projectile launches,
      * so morphs, upgrades and target changes cannot change an in-flight hit. */
     /* Afak's authored splash belongs to empowered shots, not the Destroyer's
      * ordinary weapon. Stock Destroyers may author WPN_MSPLASH as the weapon
@@ -338,8 +360,7 @@ void fire_rocket(edict_t *ent, rocketDesc_t const *desc) {
         if (S_DestroyerOrbCommitAttack(ent, desc->target, &code, &level, &bonus)) {
             artillery_t *splash = G_GetArtillery(rocket);
             cstring_t art = G_AbilityEffectArt(code, WC3_EFFECT_MISSILE, 0);
-            cstring_t speed_text = S_SpellString(code, "Missilespeed", 0);
-            float speed = speed_text ? (float)atof(speed_text) : 0.0f;
+            attack_override_flight(rocket, code);
             if (!splash) splash = G_AddArtillery(rocket);
             if (splash) {
                 splash->attack_type = desc->attack_type;
@@ -353,7 +374,6 @@ void fire_rocket(edict_t *ent, rocketDesc_t const *desc) {
             }
             rocket->damage = (uint32_t)MAX(0, (int)rocket->damage + bonus);
             if (art && *art) rocket->s.model = G_RegisterModel(art);
-            if (isfinite(speed) && speed > 0.0f) rocket->velocity = speed / 1000.0f;
         }
     }
     /* Burning Oil is a unit upgrade, so make its projectile choice at the
@@ -361,13 +381,12 @@ void fire_rocket(edict_t *ent, rocketDesc_t const *desc) {
      * missile/model and speed stable after all other launch modifiers. */
     if (S_BurningOilEnabled(ent)) {
         cstring_t const art = S_BurningOilMissileArt(ent);
-        cstring_t const speed_text = FindConfigValue("Abof", "Missilespeed");
-        float const speed = speed_text ? (float)atof(speed_text) : 0.0f;
         if (art && *art) rocket->s.model = G_RegisterModel(art);
-        if (isfinite(speed) && speed > 0.0f) rocket->velocity = speed / 1000.0f;
+        attack_override_flight(rocket, MAKEFOURCC('A','b','o','f'));
     }
     rocket->owner = ent;
     rocket->movetype = MOVETYPE_FLYMISSILE;
+    G_BeginAttackFlight(rocket);
     G_StartProjectilePresentation(rocket);
 //    rocket->clipmask = MASK_SHOT;
 //    rocket->solid = SOLID_BBOX;
@@ -902,9 +921,8 @@ static bool artillery_splash_target_allowed(edict_t *attacker, edict_t *target, 
     return flag && (mask & flag) != 0;
 }
 
-/* Artillery snapshots an impact point, while Missile Splash resolves around a
- * homing unit on arrival. Both use the authored rings and only the primary
- * victim receives attack-hit listeners. */
+/* Both weapon types use the actual landing point and authored rings.
+ * Only the primary victim receives attack-hit listeners. */
 static void resolve_splash_point_hit(edict_t *attacker, edict_t *primary, vec2_t const *impact, int raw_damage,
                                      struct artillery_s const *profile, bool missile_splash,
                                      uint32_t arrow_code, uint32_t arrow_level) {
@@ -928,8 +946,12 @@ static void resolve_splash_point_hit(edict_t *attacker, edict_t *primary, vec2_t
 
         if (distance <= profile->area_full) factor = 1.0f;
         else if (distance <= profile->area_medium) factor = profile->factor_medium;
-        else if (distance <= profile->area_small) factor = profile->factor_small;
+        else if (distance <= profile->area_small || (missile_splash && other == primary))
+            factor = profile->factor_small;
         else continue;
+        /* A moving Missile Splash primary beyond the rings gets the outer
+         * factor. Zero damage must not fall through to a full direct hit. */
+        if (missile_splash && other == primary) primary_hit = true;
         if (factor <= 0.0f) continue;
         damage = attack_damage_type(attacker, other, (int)MAX(1.0f, (float)raw_damage * factor), profile->attack_type);
         if (other == primary) {
@@ -1076,23 +1098,18 @@ static void throw_missile(edict_t *ent) {
     vec2_t impact = other->s.origin2;
     uint32_t arrow_code = 0, arrow_level = 0;
     cstring_t missile_art;
-    float missile_speed = atk->projectile.speed;
+    uint32_t missile_code;
     S_BlackArrowPrepareAttack(ent, other, &arrow_code, &arrow_level);
+    missile_code = arrow_code;
     missile_art = arrow_code ? G_AbilityEffectArt(arrow_code, WC3_EFFECT_MISSILE, 0) :
-                               S_SearingArrowsMissileArt(ent);
-    if (arrow_code) {
-        /* The authored Black Arrow ability overrides the normal ranged
-         * projectile speed when configured, without mutating weapon data. */
-        cstring_t const speed_text = S_SpellString(arrow_code, "Missilespeed", 0);
-        float const configured = speed_text ? (float)atof(speed_text) : 0.0f;
-        if (isfinite(configured) && configured > 0.0f) missile_speed = configured;
-    }
+                               S_SearingArrowsMissileArt(ent, &missile_code);
     attack_set_backswing_deadline(ent);
     fire_rocket(ent, &(rocketDesc_t) {
         .start = origin,
         .target = other,
         .fixed_target = (atk->weapon == WPN_ARTILLERY || atk->weapon == WPN_ALINE) ? &impact : NULL,
-        .speed = missile_speed,
+        .speed = atk->projectile.speed,
+        .missile_ability = missile_code,
         .model = missile_art ? G_RegisterModel(missile_art) : atk->projectile.model,
         .arrow_ability = arrow_code,
         .arrow_level = arrow_level,

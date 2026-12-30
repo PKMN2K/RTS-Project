@@ -34,6 +34,8 @@ Targetattach=overhead
 [ANba]
 MissileArt=TestUI\Models\anim_projectile.mdx
 Missilespeed=790
+MissileHoming=1
+Missilearc=0.25
 
 [ACbk]
 MissileArt=TestUI\Models\anim_projectile.mdx

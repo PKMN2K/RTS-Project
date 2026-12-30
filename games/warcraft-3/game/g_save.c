@@ -179,7 +179,8 @@ static uint32_t const save_commit = MAKEFOURCC('W', '3', 'O', 'K');
 /* Browser version 15 persists allied and enemy start priorities (native 155). */
 /* Browser version 16 saves per-owner melee exposure (native 156). */
 /* Version 17 saves authored projectile and pulse progress. */
-static uint32_t const save_version = 17;
+/* Version 18 preserves attack missile aim, target identity and arc progress. */
+static uint32_t const save_version = 18;
 #else
 /* Version 137 appends Stampede channel, beast and blast callbacks to the save roster. */
 /* Version 138 registers the Lava Spawn split controller callback. */
@@ -201,7 +202,8 @@ static uint32_t const save_version = 17;
 /* Version 155 persists both start-location priority tables. */
 /* Version 156 persists CripplePlayer recipients independently of alliances. */
 /* Version 157 saves authored projectile and pulse progress. */
-static uint32_t const save_version = 157;
+/* Version 158 preserves attack missile aim, target identity and arc progress. */
+static uint32_t const save_version = 158;
 
 #endif
 
@@ -1205,6 +1207,13 @@ static field_t const missile_fields[] = {
     TF(attackMissile_t, owner_spawn_time, F_INT),
     TF(attackMissile_t, arrow_ability, F_INT),
     TF(attackMissile_t, arrow_level, F_INT),
+    TF(attackMissile_t, target_spawn_time, F_INT),
+    TF(attackMissile_t, aim, F_VECTOR),
+    TF(attackMissile_t, arc, F_FLOAT),
+    TF(attackMissile_t, arc_height, F_FLOAT),
+    TF(attackMissile_t, base_z, F_FLOAT),
+    TF(attackMissile_t, progress, F_FLOAT),
+    TF(attackMissile_t, locked_aim, F_INT),
     TF(attackMissile_t, reflected, F_INT),
     { NULL, 0, 0, 0, 0, 0 }
 };

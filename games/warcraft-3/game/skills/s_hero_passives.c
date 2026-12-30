@@ -1529,9 +1529,10 @@ int S_ColdArrowsDamage(edict_t *attacker, edict_t *target, int damage) {
 
 /* Authored AbilityFunc MissileArt normally supplies this value. Keep the
  * stock Searing Arrow missile available for data sets that omit that field. */
-cstring_t S_SearingArrowsMissileArt(edict_t *attacker) {
+cstring_t S_SearingArrowsMissileArt(edict_t *attacker, uint32_t *missile_code) {
     uint32_t level = 0, code;
     cstring_t art;
+    if (missile_code) *missile_code = 0;
     if (!attacker || !attacker->unit_state ||
         (attacker->unit_state->attack1.weapon != WPN_MISSILE &&
          attacker->unit_state->attack1.weapon != WPN_MSPLASH)) return NULL;
@@ -1545,6 +1546,7 @@ cstring_t S_SearingArrowsMissileArt(edict_t *attacker) {
     }
     if (!code || !level || attacker->mana.value < S_SpellNumber(code, ABILITY_NUMBER_COST, level))
         return NULL;
+    if (missile_code) *missile_code = code;
     art = G_AbilityEffectArt(code, WC3_EFFECT_MISSILE, 0);
     if (art) return art;
     return G_AbilityCode(code) == ID_DESTROYER_ORB ?

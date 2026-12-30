@@ -126,79 +126,122 @@ void G_AdvanceProjectilePresentation(edict_t *ent) {
     ent->s.frame = next;
 }
 
-/* Move a projectile (MOVETYPE_FLYMISSILE) one frame toward its target.
- * If the distance remaining is less than the per-frame travel distance the
- * projectile hits, deals damage via T_Damage(), and is freed. */
-void SV_Physics_Toss(edict_t *ent) {
-    float distance;
-    vec3_t target, dir;
-    bool const fixed_target = (ent->aiflags & AI_PROJECTILE_FIXED_TARGET) != 0;
-    /* Only fixed-point projectiles carry a channel record; homing missiles skip the lookup. */
-    channel_t const *cast = fixed_target ? G_GetChannel(ent) : NULL;
+/* The unit origin already includes its support surface and current FlyHeight.
+ * ImpactZ is the model-local offset above that origin. */
+static vec3_t projectile_unit_aim(edict_t const *unit) {
+    vec3_t aim = unit->s.origin;
+    aim.z += G_UnitImpactZ(unit->class_id);
+    return aim;
+}
 
-    if (!fixed_target && (!ent->goalentity || !ent->goalentity->inuse)) { G_FreeEdict(ent); return; }
-    distance = ent->velocity * FRAMETIME;
-    if (fixed_target) {
+/* Called at launch and again at the contact point on a Defend return. */
+void G_BeginAttackFlight(edict_t *ent) {
+    attackMissile_t *flight = ent->missile;
+    vec2_t aim;
+
+    if (ent->aiflags & AI_PROJECTILE_FIXED_TARGET) {
+        aim = G_GetChannel(ent)->origin;
+    } else {
+        flight->target_spawn_time = ent->goalentity->spawn_time;
+        flight->aim = projectile_unit_aim(ent->goalentity);
+        aim = ent->goalentity->s.origin2;
+    }
+    flight->arc_height = flight->arc * Vector2_distance(&ent->s.origin2, &aim);
+    flight->base_z = ent->s.origin.z;
+    flight->progress = 0.0f;
+    ent->s.angle = atan2f(aim.y - ent->s.origin.y, aim.x - ent->s.origin.x);
+}
+
+/* Speed is measured across the map. Consume the same fraction of the
+ * remaining baseline and arc each tick. A target turning away can extend
+ * flight time without winding the parabola backwards or adding lift twice. */
+static bool attack_flight_arrived(edict_t *ent, vec3_t const *target) {
+    attackMissile_t *flight = ent->missile;
+    vec3_t delta = Vector3_sub(target, &ent->s.origin);
+    vec2_t const planar = MAKE(vec2_t, delta.x, delta.y);
+    float const remaining = Vector2_len(&planar);
+    float const step = ent->velocity * FRAMETIME;
+
+    if (remaining > 0.0f) ent->s.angle = atan2f(delta.y, delta.x);
+    if (remaining <= step || !(step > 0.0f)) {
+        ent->s.origin = *target;
+        gi.LinkEntity(ent);
+        return true;
+    }
+
+    float const fraction = step / remaining;
+    flight->base_z += (target->z - flight->base_z) * fraction;
+    flight->progress += (1.0f - flight->progress) * fraction;
+    float const t = flight->progress;
+    float const z = flight->base_z + 4.0f * flight->arc_height * t * (1.0f - t);
+    delta.x *= fraction;
+    delta.y *= fraction;
+    delta.z = z - ent->s.origin.z;
+    G_AdvanceProjectilePresentation(ent);
+    G_PushEntity3(ent, 1.0f, &delta);
+    return false;
+}
+
+/* Attack missiles own their launch snapshot. Spells retain their individual
+ * end callbacks and three-dimensional travel contracts. */
+void SV_Physics_Toss(edict_t *ent) {
+    attackMissile_t const *flight = ent->missile;
+    edict_t *primary = ent->goalentity;
+    vec3_t target;
+    bool const fixed = (ent->aiflags & AI_PROJECTILE_FIXED_TARGET) != 0;
+    if (fixed) {
+        channel_t const *cast = G_GetChannel(ent);
         assert(cast);
-        target = MAKE(vec3_t, cast->origin.x, cast->origin.y,
-                      CM_GetHeightAtPoint(cast->origin.x, cast->origin.y));
+        target = MAKE(vec3_t, cast->origin.x, cast->origin.y, CM_GetHeightAtPoint(cast->origin.x, cast->origin.y));
+        if (primary && (!primary->inuse || primary->spawn_time != cast->target_spawn_time)) primary = NULL;
     } else {
-        target = ent->goalentity->s.origin;
-        /* s.origin already contains support surface + current FlyHeight.  ImpactZ
-         * is the model-local target point on top of that airborne/ground origin. */
-        target.z += G_UnitImpactZ(ent->goalentity->class_id);
-    }
-    dir = Vector3_sub(&target, &ent->s.origin);
-    if (Vector3_len(&dir) < distance) {
-        if (ent->currentmove && ent->currentmove->endfunc) {
-            ent->currentmove->endfunc(ent);
+        if (primary && (!primary->inuse || (flight && primary->spawn_time != flight->target_spawn_time)))
+            primary = NULL;
+        if (flight && flight->locked_aim) {
+            target = flight->aim;
         } else {
-            /* Reject recycled attackers before Defend can reflect the shot or
-             * apply partial damage, and before artillery resolves its blast. */
-            edict_t *attacker = ent->owner;
-            if (!attacker || !attacker->inuse || !attacker->unit_state ||
-                !ent->missile || attacker->spawn_time != ent->missile->owner_spawn_time) {
-                G_FreeEdict(ent);
-                return;
-            }
-            /* Abilities own projectile-impact reactions before the normal hit path. */
-            if (!fixed_target && S_UnitProjectileHit(ent)) return;
-            /* Basic attack missiles carry the launch-time raw roll. Resolve
-             * target defense/armor on impact, matching Warsmash and allowing
-             * in-flight armor/defense changes to affect the hit. Spell
-             * missiles install currentmove/endfunc and bypass this branch. */
-            if (fixed_target) {
-                vec2_t impact = fixed_target ? cast->origin : ent->goalentity->s.origin2;
-                edict_t *primary = ent->goalentity;
-                if (fixed_target && primary &&
-                    (!primary->inuse || primary->spawn_time != cast->target_spawn_time)) primary = NULL;
-                S_ResolveArtilleryPointHitWithArrow(attacker, primary, &impact, ent->damage,
-                    G_GetArtillery(ent), ent->missile->arrow_ability, ent->missile->arrow_level);
-            } else if (G_GetArtillery(ent)) {
-                /* Unit-target Missile Splash follows the victim, unlike fixed
-                 * artillery. Its authored attack type and splash bands were
-                 * captured on the projectile at the launch damage point. */
-                vec2_t const impact = ent->goalentity->s.origin2;
-                S_ResolveMissileSplashHitWithArrow(attacker, ent->goalentity, &impact, ent->damage,
-                    G_GetArtillery(ent), ent->missile->arrow_ability, ent->missile->arrow_level);
-            } else {
-                int const damage = G_AttackDamageWithType(attacker, ent->goalentity, ent->damage,
-                                                          ent->missile->attack_type);
-                S_ResolveAttackHitWithArrow(attacker, ent->goalentity, damage,
-                                             ent->missile->arrow_ability, ent->missile->arrow_level);
-            }
-            ent->s.origin = target;
-            ent->s.origin2 = MAKE(vec2_t, target.x, target.y);
-            if (!G_StartProjectileDeathPresentation(ent)) G_FreeEdict(ent);
+            if (!primary) { G_FreeEdict(ent); return; }
+            target = projectile_unit_aim(primary);
         }
-    } else {
-        Vector3_normalize(&dir);
-        /* Homing projectiles must visually follow their changing trajectory;
-         * the previous implementation kept only the launch-time yaw. */
-        ent->s.angle = atan2f(dir.y, dir.x);
-        G_AdvanceProjectilePresentation(ent);
-        G_PushEntity3(ent, distance, &dir);
     }
+
+    if (!flight) {
+        vec3_t dir = Vector3_sub(&target, &ent->s.origin);
+        float const distance = ent->velocity * FRAMETIME;
+        if (Vector3_len(&dir) < distance) {
+            if (ent->currentmove && ent->currentmove->endfunc) ent->currentmove->endfunc(ent);
+            else G_FreeEdict(ent);
+        } else {
+            Vector3_normalize(&dir);
+            ent->s.angle = atan2f(dir.y, dir.x);
+            G_AdvanceProjectilePresentation(ent);
+            G_PushEntity3(ent, distance, &dir);
+        }
+        return;
+    }
+
+    if (!attack_flight_arrived(ent, &target)) return;
+    edict_t *attacker = ent->owner;
+    if (!attacker || !attacker->inuse || !attacker->unit_state || attacker->spawn_time != flight->owner_spawn_time) {
+        G_FreeEdict(ent);
+        return;
+    }
+    /* Defend must start its return at the actual contact point. A former
+     * occupant of a reused slot can neither reflect nor take a direct hit. */
+    if (!fixed && primary && S_UnitProjectileHit(ent)) return;
+    if (fixed) {
+        S_ResolveArtilleryPointHitWithArrow(attacker, primary, &ent->s.origin2, ent->damage,
+            G_GetArtillery(ent), flight->arrow_ability, flight->arrow_level);
+    } else if (G_GetArtillery(ent)) {
+        S_ResolveMissileSplashHitWithArrow(attacker, primary, &ent->s.origin2, ent->damage,
+            G_GetArtillery(ent), flight->arrow_ability, flight->arrow_level);
+    } else if (primary) {
+        /* Direct missiles retain their unit even when the art flies to a
+         * locked point. Apply current mitigation to the launch-time roll. */
+        int const damage = G_AttackDamageWithType(attacker, primary, ent->damage, flight->attack_type);
+        S_ResolveAttackHitWithArrow(attacker, primary, damage, flight->arrow_ability, flight->arrow_level);
+    }
+    if (!G_StartProjectileDeathPresentation(ent)) G_FreeEdict(ent);
 }
 
 void SV_Physics_Link(edict_t *ent) {
