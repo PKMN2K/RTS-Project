@@ -1,6 +1,12 @@
 # Warcraft III 1.31.1.12164 source archive
 
-This folder contains the original CASC installation in an AES-256 encrypted ZIP. It includes 444 files and excludes the CD key and key changer. The source ZIP and the converted OpenRealm data pack are separate downloads.
+The installation ZIP contains 444 files from the original Warcraft III CASC installation. The two remaining files are in a separate AES-256 encrypted supplement. The converted OpenRealm data pack is a separate download.
+
+## Optional source supplement
+
+Keep [`Warcraft-III-v1.31-Supplement.zip`](Warcraft-III-v1.31-Supplement.zip) with the source ZIP to preserve all 446 original files. The supplement uses the project password and restores the original folder paths. OpenRealm does not require it for play. Keep the extracted files private and outside the checkout.
+
+The supplement is 996,454 bytes. Its SHA-256 checksum is `42335c99a128e0951802bee34a28a2cbfd55ca83f541fe69f3d8d7d69c8da9c3`.
 
 ## Reassemble the converted MPQs
 
