@@ -56,6 +56,7 @@ uint32_t NAME(jass_t *j) { \
 uint32_t ConvertRace(jass_t *j) {
     return JassPushRaceHandle(j, jass_checkinteger(j, 1));
 }
+BZ_JASS_131_ENUMS(CONVERT_FUNC)
 CONVERT_FUNC(AllianceType, alliancetype);
 CONVERT_FUNC(RacePref, racepreference);
 CONVERT_FUNC(IGameState, igamestate);

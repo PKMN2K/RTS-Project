@@ -5,6 +5,48 @@
 #include "game/api/api_macros.h"
 #include "jass_api.h"
 
+/* Keep 1.31 enum constructors, native names and VM value semantics in sync. */
+#define BZ_JASS_131_ENUMS(X) \
+    X(AnimType, animtype) \
+    X(SubAnimType, subanimtype) \
+    X(OriginFrameType, originframetype) \
+    X(FramePointType, framepointtype) \
+    X(TextAlignType, textaligntype) \
+    X(FrameEventType, frameeventtype) \
+    X(OsKeyType, oskeytype) \
+    X(AbilityIntegerField, abilityintegerfield) \
+    X(AbilityRealField, abilityrealfield) \
+    X(AbilityBooleanField, abilitybooleanfield) \
+    X(AbilityStringField, abilitystringfield) \
+    X(AbilityIntegerLevelField, abilityintegerlevelfield) \
+    X(AbilityRealLevelField, abilityreallevelfield) \
+    X(AbilityBooleanLevelField, abilitybooleanlevelfield) \
+    X(AbilityStringLevelField, abilitystringlevelfield) \
+    X(AbilityIntegerLevelArrayField, abilityintegerlevelarrayfield) \
+    X(AbilityRealLevelArrayField, abilityreallevelarrayfield) \
+    X(AbilityBooleanLevelArrayField, abilitybooleanlevelarrayfield) \
+    X(AbilityStringLevelArrayField, abilitystringlevelarrayfield) \
+    X(UnitIntegerField, unitintegerfield) \
+    X(UnitRealField, unitrealfield) \
+    X(UnitBooleanField, unitbooleanfield) \
+    X(UnitStringField, unitstringfield) \
+    X(UnitWeaponIntegerField, unitweaponintegerfield) \
+    X(UnitWeaponRealField, unitweaponrealfield) \
+    X(UnitWeaponBooleanField, unitweaponbooleanfield) \
+    X(UnitWeaponStringField, unitweaponstringfield) \
+    X(ItemIntegerField, itemintegerfield) \
+    X(ItemRealField, itemrealfield) \
+    X(ItemBooleanField, itembooleanfield) \
+    X(ItemStringField, itemstringfield) \
+    X(MoveType, movetype) \
+    X(TargetFlag, targetflag) \
+    X(ArmorType, armortype) \
+    X(HeroAttribute, heroattribute) \
+    X(DefenseType, defensetype) \
+    X(RegenType, regentype) \
+    X(UnitCategory, unitcategory) \
+    X(PathingFlag, pathingflag)
+
 #define API_ALLOC(TYPE, NAME) TYPE *NAME = jass_newhandle(j, sizeof(TYPE), #NAME);
 
 KNOWN_AS(jass_type, jassType_t);

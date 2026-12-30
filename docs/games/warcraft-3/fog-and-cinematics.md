@@ -30,6 +30,24 @@ fogged after the modifier stops when no normal sight source still covers the are
 The operations reuse the existing server fog-grid resolution and dirty-row network path. They do not maintain a second cinematic
 exploration map. With `useSharedVision`, the same state is also applied to viewers receiving the source player's shared vision.
 
+## Melee exposure
+
+In the 1.31 melee script, a team with buildings but no qualifying town hall starts a
+120-second timer. The script owns the timer and opponent selection. On expiry,
+`MeleeExposePlayer` calls `CripplePlayer` with an empty force and `false`, adds opponents
+and calls it again with the desired state. The force is immediately destroyed.
+
+The native copies the recipient bits into `level.exposed_to[owner]` or clears that owner
+on recovery. Both snapshot and hover checks use the current owner of each living unit
+or structure. Units trained later inherit exposure and transfers follow the new owner.
+The implementation treats exposure as entity visibility only. It grants no terrain sight,
+alliance, control or detection. Hidden cargo, off-world units and neutral items stay excluded.
+This interpretation has not been compared frame by frame with the original client.
+
+The timer callback and recovery are covered by `wc3_api.cripple_player_expiry_and_recovery`.
+Run `make test-wc3-engine WC3_PATTERN='wc3_api.cripple_player*'` for both editions.
+See [save/load](save-load.md) for the format change.
+
 ## Per-Unit Shared Vision
 
 `UnitShareVision(unit, player, true)` adds that player to the unit's persistent `shared_vision` recipient mask. During

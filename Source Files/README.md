@@ -34,7 +34,9 @@ On Windows, use `py -3 join_source.py`. The script checks each part and the join
 
 The Warcraft III loader at `8291f01` expects MPQs. Directly pointing it at the CASC directory produced black menus and missing maps. The separate English MPQ conversion used CascLib `52f2edc` and the OpenRealm MPQ writer in storage mode to avoid compressed-sector readback errors. It includes shared assets, English localization, expansion campaigns, balance tables, 18 nested tilesets and texture aliases. The map terrain and info files were readable in all 300 converted maps.
 
-Keep the six converted MPQs together. Two removable script overlays handle unsupported 1.31 constant initializers and skirmish town hall counting. Custom maps that use those constants may need additional engine support. The original source ZIP is unchanged by the conversion.
+The current branch runs the original 1.31 scripts. For a new game, use a data directory containing `War3.mpq`, `War3Local.mpq`, `War3Patch.mpq` and `War3x.mpq`. Keep `Z-131-compat.mpq` and `Z-BaseCounts.mpq` outside that directory to use native constants and upgrade counting. The overlays are included for older builds and the extracted six-file configuration still works for the maps tested. The archived MPQ README describes the older build.
+
+Native saves now use version 156 and browser saves use version 16. Older saves are incompatible. The [melee visibility notes](../docs/games/warcraft-3/fog-and-cinematics.md#melee-exposure) describe the new exposure and recovery behavior.
 
 From the repository root, replace the example data path with the directory containing the converted MPQs.
 
@@ -43,4 +45,4 @@ build/bin/openwarcraft3 -data "/path/to/Warcraft-III-MPQ" -roc +map "Maps/Campai
 build/bin/openwarcraft3 -data "/path/to/Warcraft-III-MPQ" -tft +map "Maps/FrozenThrone/Campaign/NightElfX01.w3x"
 ```
 
-Omit `+map` and its argument for the main menu. The skirmish checks used `Maps/(2)BootyBay.w3m` and `Maps/FrozenThrone/(2)EchoIsles.w3x`. For offscreen captures, use `+camera edge 0` to keep the pointer from scrolling into fog. Remaining limitations include missing settings controls, some audio and rendering warnings, and the unimplemented `CripplePlayer` function when a player actually loses their base. The tests covered startup and short simulations. Full campaigns remain unverified.
+Omit `+map` and its argument for the main menu. The skirmish checks used `Maps/(2)BootyBay.w3m` and `Maps/FrozenThrone/(2)EchoIsles.w3x`. For offscreen captures, use `+camera edge 0` to keep the pointer from scrolling into fog. Linux headless checks used a 3,100-frame limit on each of these four maps, both with the six-file package and with the four core MPQs. Five video settings controls still lack FDF bindings. Audio, rendering and full campaign completion remain unverified.

@@ -406,7 +406,7 @@ TEST(sc2_control, spawn_rejects_invalid_players_and_argument_counts) {
     T_FEQ(sc2_edicts[1].s.origin2.y, 3, 0.001f);
     SC2_MapShutdown();
     sc2_edicts[0]=saved_edicts[0]; sc2_edicts[1]=saved_edicts[1];
-    sc2_clients[0]=saved_client; globals=saved_globals; gi=saved;
+    sc2_clients[0]=saved_client; globals=saved_globals; gi=saved; game_test_media=saved_media_overrides;
 }
 
 /* spawn Unit X Y (argc==4) must pass coords to GalaxyCreateUnit, not treat X as player. */

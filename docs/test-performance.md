@@ -287,3 +287,12 @@ The `wc3_*` filter verifies gameplay but excludes client-input coverage and must
 not be reported as a passing full suite. Sandbox-denied UDP sockets are a separate
 failure; rerun the full suite with socket access before attributing those assertions
 to code changes.
+
+### Warcraft III fixture isolation
+
+The WC3 test reset clears registered models with `G_FreeModels()`. Each fixture can assign
+a different filename to the same numeric model index. A stale Human banner in slot 43
+once made the Raven Form interrupted-takeoff test load scenery in place of Medivh.
+The individual test passed while shard 2 of 4 failed. Reproduce shard order with
+`make test-wc3-engine-classic-2 test-wc3-engine-tft-2`. Changing the test count can
+move a failure between shards.

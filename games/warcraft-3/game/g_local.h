@@ -2974,6 +2974,7 @@ struct level_locals {
         uint32_t base, cursor, count;
     } waypoints;
     quest_t quests[MAX_QUESTS];
+    uint32_t exposed_to[MAX_PLAYERS]; /* CripplePlayer viewer masks indexed by current unit owner */
     uint16_t alliances[MAX_PLAYERS][MAX_PLAYERS];
     fowGrid_t fow;
     blightGrid_t blight;

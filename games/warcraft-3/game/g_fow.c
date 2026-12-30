@@ -1674,6 +1674,13 @@ bool G_FowPointIsVisible(uint32_t player, vec2_t const *point) {
     return grid->visible && grid->visible[y * level.fow.width + x] != 0;
 }
 
+/* Check ownership at query time so production, capture and recovery need no per-unit bookkeeping. */
+static bool melee_exposed(uint32_t viewer, edict_t const *unit) {
+    return unit->s.player < MAX_PLAYERS && (level.exposed_to[unit->s.player] & (1u << viewer)) &&
+           unit->unit_state && unit->class_id && !(unit->svflags & (SVF_NOCLIENT | SVF_STATIC_SCENERY)) &&
+           G_UnitIsWorldActive(unit) && !M_IsDead(unit);
+}
+
 /* Hover information is interactive gameplay state, so unlike explored
  * scenery it is exposed only while the entity is actively visible. */
 bool G_FowPlayerCanHoverEntity(uint32_t player, edict_t const *ent) {
@@ -1695,7 +1702,7 @@ bool G_FowPlayerCanHoverEntity(uint32_t player, edict_t const *ent) {
     }
     /* Sight of the afflicted unit is not area reveal or true sight. */
     if (!world_item && !S_UnitIsHiddenFromPlayer(ent, player) &&
-        G_FowFaerieFireRevealsUnit(player, ent)) return true;
+        (melee_exposed(player, ent) || G_FowFaerieFireRevealsUnit(player, ent))) return true;
     if (G_FowPlayerFogDisabled(player)) {
         return true;
     }
@@ -1732,7 +1739,7 @@ bool G_FowPlayerCanSeeEntity(uint32_t player, edict_t const *ent) {
     }
     /* Sight of the afflicted unit is not area reveal or true sight. */
     if (!world_item && !S_UnitIsHiddenFromPlayer(ent, player) &&
-        G_FowFaerieFireRevealsUnit(player, ent)) return true;
+        (melee_exposed(player, ent) || G_FowFaerieFireRevealsUnit(player, ent))) return true;
     if (G_FowPlayerFogDisabled(player)) {
         return true;
     }

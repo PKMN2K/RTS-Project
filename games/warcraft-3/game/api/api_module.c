@@ -135,6 +135,9 @@ jassModule_t jass_funcs[] = {
     { "GetUpgradeWoodCost", GetUpgradeWoodCost },
     { "GetUpgradeLumberCost", GetUpgradeLumberCost },
     { "ShiftTownSpot", ShiftTownSpot },
+#define BZ_ENUM_NATIVE(name, type) { "Convert" #name, Convert##name },
+    BZ_JASS_131_ENUMS(BZ_ENUM_NATIVE)
+#undef BZ_ENUM_NATIVE
     { "ConvertRace", ConvertRace },
     { "ConvertAllianceType", ConvertAllianceType },
     { "ConvertRacePref", ConvertRacePref },
@@ -690,6 +693,7 @@ jassModule_t jass_funcs[] = {
     { "GetPlayerId", GetPlayerId },
     { "GetPlayerUnitCount", GetPlayerUnitCount },
     { "GetPlayerTypedUnitCount", GetPlayerTypedUnitCount },
+    { "CripplePlayer", CripplePlayer },
     { "GetPlayerStructureCount", GetPlayerStructureCount },
     { "GetPlayerState", GetPlayerState },
     { "GetPlayerAlliance", GetPlayerAlliance },

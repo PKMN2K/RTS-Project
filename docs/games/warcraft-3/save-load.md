@@ -1342,6 +1342,11 @@ Native version 153 and browser version 13 store the waypoint ring serial
 as the active Move goal generation. Entity goals retain their spawn-time
 identity. The order identity survives navigation resets and save/load.
 
+Native version 156 and browser version 16 store `level.exposed_to` in the level field table.
+The mask survives destruction of the temporary JASS force and save/load. The prior layout
+is rejected. See `wc3_save.cripple_player_recipients_round_trip`. The 1.31 field and animation
+constants use the existing JASS value-handle encoding. No network fields changed.
+
 Native version 155 and browser version 15 save the counted allied and enemy
 start-location priorities for each location. The regression
 `wc3_save.allied_and_enemy_start_priorities_round_trip` restores both tables.

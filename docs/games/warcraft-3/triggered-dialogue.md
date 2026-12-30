@@ -190,8 +190,8 @@ build/bin/openwarcraft3 -data 'data/Warcraft III' -tft +dedicated 1 +set com_fas
 
 The same map also runs with ROC archives by omitting `-tft`. A connected host can omit
 `+dedicated 1` and use `-vid_hidden 1`. Before the fix the timer caused SIGSEGV; afterward both
-modes complete the bounded run. The subsequent `CripplePlayer` native is still unimplemented:
-its runtime error is a separate missing reveal feature, not another null-player crash.
+modes complete the bounded run. The subsequent `CripplePlayer` call updates the
+[melee exposure mask](fog-and-cinematics.md#melee-exposure).
 `wc3_api.direct_local_player_text_call_reaches_each_player_once` covers coroutine dispatch,
 targeted local scope, one announcement per supported player slot, and an explicit target.
 

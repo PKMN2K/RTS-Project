@@ -389,11 +389,17 @@ static void LAN_BuildMapView(cstring_t select_path) {
         if (!strcasecmp(dir, lan.dir)) {
             if (LAN_MapListed(map)) view->items[view->count++] = *map;
         } else if (LAN_DirChild(dir, lan.dir, child, sizeof(child)) && !LAN_FolderListed(view, child)) {
+            /* The child folder is a prefix of the normalized directory. Keep the Maps prefix in bounds. */
+            size_t len = strlen(lan.dir) + (lan.dir[0] ? 1 : 0) + strlen(child);
+            if (len + sizeof("Maps\\") > sizeof(map->path)) {
+                fprintf(stderr, "LAN: folder path too long for %s\n", map->path);
+                continue;
+            }
             uiMapListItem_t *item = &view->items[view->count++];
             memset(item, 0, sizeof(*item));
             item->kind = UI_MAP_ITEM_FOLDER;
             snprintf(item->name, sizeof(item->name), "%s", child);
-            snprintf(item->path, sizeof(item->path), "Maps\\%s%s%s", lan.dir, lan.dir[0] ? "\\" : "", child);
+            snprintf(item->path, sizeof(item->path), "Maps\\%.*s", (int)len, dir);
         }
     }
     qsort(view->items, view->count, sizeof(view->items[0]), LAN_CompareItems);
@@ -418,7 +424,7 @@ static void LAN_BuildMapView(cstring_t select_path) {
 /* Enter on a folder row opens it; on "[..]" goes up and keeps the folder just left selected. */
 void LAN_OpenSelectedFolder(void) {
     uiMapListItem_t const *item;
-    char left[sizeof(lan.dir)];
+    char left[sizeof(lan.dir) + sizeof("Maps\\") - 1];
 
     if (lan.maps.count == 0 || lan.maps.selected >= lan.maps.count) {
         return;

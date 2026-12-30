@@ -2971,6 +2971,60 @@ TEST(wc3_api, fog_state_natives_write_masked_fogged_and_visible) {
     T_EQ(grid->explored[masked], 0); T_EQ(grid->visible[masked], 0);
 }
 
+/* The melee timer callback builds a temporary force and immediately destroys it. */
+TEST(wc3_api, cripple_player_expiry_and_recovery) {
+    setup_test_world();
+    G_FowInit();
+    G_FowConnectPlayer(0);
+    G_FowConnectPlayer(1);
+    edict_t *hall = alloc_test_unit(MAKEFOURCC('h','t','o','w'), 64, 64);
+    hall->s.player = 5;
+    hall->runtime.flags |= UNIT_BALANCE_BUILDING;
+    G_FowUpdate();
+    T_ASSERT(!G_FowPlayerCanSeeEntity(0, hall));
+    T_ASSERT(run_test_jass(
+        "function expose takes nothing returns nothing\n"
+        "  local force f = CreateForce()\n"
+        "  call CripplePlayer(Player(5), f, false)\n"
+        "  call ForceAddPlayer(f, Player(0))\n"
+        "  call CripplePlayer(Player(5), f, true)\n"
+        "  call DestroyForce(f)\n"
+        "endfunction\n"
+        "function recover takes nothing returns nothing\n"
+        "  local force f = CreateForce()\n"
+        "  call CripplePlayer(Player(5), f, false)\n"
+        "  call DestroyForce(f)\n"
+        "endfunction\n"
+        "function main takes nothing returns nothing\n"
+        "  call TimerStart(CreateTimer(), 0.15, false, function expose)\n"
+        "endfunction\n"));
+    level.started = level.scriptsStarted = true;
+    globals.RunFrame();
+    T_ASSERT(!G_FowPlayerCanHoverEntity(0, hall));
+    for (int i = 0; i < 8; i++)
+        globals.RunFrame();
+    T_ASSERT(!jass_rterror_pending(level.vm));
+    T_ASSERT(G_FowPlayerCanSeeEntity(0, hall));
+    T_ASSERT(G_FowPlayerCanHoverEntity(0, hall));
+    T_ASSERT(!G_FowPlayerCanSeeEntity(1, hall));
+    T_ASSERT(!G_FowPlayersShareVision(0, 5));
+    T_ASSERT(!G_FowPointIsVisible(0, &hall->s.origin2));
+    edict_t *unit = alloc_test_unit(MAKEFOURCC('h','p','e','a'), 256, 64);
+    unit->s.player = 5;
+    T_ASSERT(G_FowPlayerCanSeeEntity(0, unit));
+    unit->s.renderfx |= RF_HIDDEN;
+    T_ASSERT(!G_FowPlayerCanSeeEntity(0, unit));
+    unit->s.renderfx &= ~RF_HIDDEN;
+    unit->s.player = 3;
+    T_ASSERT(!G_FowPlayerCanSeeEntity(0, unit));
+    G_AddUnitForcedVisibility(hall, 1);
+    jass_callbyname(level.vm, "recover", false);
+    T_ASSERT(!jass_rterror_pending(level.vm));
+    T_ASSERT(!G_FowPlayerCanHoverEntity(0, hall));
+    T_ASSERT(!G_FowPlayerCanSeeEntity(0, hall));
+    T_ASSERT(G_FowPlayerCanSeeEntity(1, hall));
+}
+
 TEST(wc3_api, unit_share_vision_native_updates_per_unit_recipient_mask) {
     edict_t *unit = NULL;
 
@@ -10972,6 +11026,73 @@ TEST(wc3_api, removed_location_global_survives_save_as_null) {
     jass_runevents(level.vm);
     T_STREQ(jass_rterror_message(level.vm), "");
     remove(filename);
+}
+
+TEST(wc3_api, v131_constant_handles_retain_type_and_value) {
+    cstring_t path = Test_TempPath("wc3-v131-fields.bin");
+    setup_test_world();
+    T_ASSERT(run_test_jass(
+        "type animtype extends handle\n"
+        "type subanimtype extends handle\n"
+        "type unitintegerfield extends handle\n"
+        "type abilityreallevelarrayfield extends handle\n"
+        "globals\n"
+        "  constant animtype birth = ConvertAnimType(0)\n"
+        "  constant unitintegerfield defense = ConvertUnitIntegerField('udty')\n"
+        "endglobals\n"
+        "function verify takes nothing returns nothing\n"
+        "  call BJassAssert(birth != null, \"zero is a valid enum value\")\n"
+        "  call BJassAssert(birth == ConvertAnimType(0), \"same enum\")\n"
+        "  call BJassAssert(birth != ConvertAnimType(1), \"different value\")\n"
+        "  call BJassAssert(birth != ConvertSubAnimType(0), \"different type\")\n"
+        "  call BJassAssert(defense == ConvertUnitIntegerField('udty'), \"rawcode identity\")\n"
+        "  call BJassAssert(defense != ConvertUnitIntegerField('uarm'), \"different fields\")\n"
+        "  call BJassAssert(ConvertAbilityRealLevelArrayField(42) == ConvertAbilityRealLevelArrayField(42), \"array field\")\n"
+        "endfunction\n"
+        "function main takes nothing returns nothing\n"
+        "  call verify()\n"
+        "endfunction"));
+    T_ASSERT(WriteGame(path));
+    T_ASSERT(ReadGame(path));
+    jass_callbyname(level.vm, "verify", false);
+    T_ASSERT(!jass_rterror_pending(level.vm));
+    remove(path);
+}
+
+TEST(wc3_api, v131_melee_counts_named_and_upgraded_structures) {
+    slkTestData_t *data = parse_slk_string(
+        "ID;PWXL;N;E\nB;X2;Y3;D0\n"
+        "C;X1;Y1;K\"unitID\"\nC;X2;K\"comment(s)\"\n"
+        "C;X1;Y2;K\"htow\"\nC;X2;K\"TownHall\"\n"
+        "C;X1;Y3;K\"b001\"\nC;X2;K\"RiverFort\"\nE\n");
+    slkTestData_t *profiles = parse_slk_string(
+        "ID;PWXL;N;E\nB;X3;Y5;D0\n"
+        "C;X1;Y1;K\"id\"\nC;X2;K\"Name\"\nC;X3;K\"Upgrade\"\n"
+        "C;X1;Y2;K\"htow\"\nC;X2;K\"Town Hall\"\nC;X3;K\"hkee\"\n"
+        "C;X1;Y3;K\"hkee\"\nC;X2;K\"Keep\"\nC;X3;K\"hcas\"\n"
+        "C;X1;Y4;K\"hcas\"\nC;X2;K\"Castle\"\n"
+        "C;X1;Y5;K\"b001\"\nC;X2;K\"River Fort\"\nC;X3;K\"b001,b003,b004,b005,b006,b007,b008,b009,b010,b002\"\nE\n");
+    slkTestData_t *old_data = G_SetSLKRows("UnitData", data);
+    slkTestData_t *old_profiles = G_SetProfileRows(profiles);
+
+    alloc_test_unit(MAKEFOURCC('h','t','o','w'), 0, 0)->s.player = 0;
+    alloc_test_unit(MAKEFOURCC('h','c','a','s'), 128, 0)->s.player = 0;
+    alloc_test_unit(MAKEFOURCC('h','k','e','e'), 256, 0)->s.player = 1;
+    alloc_test_unit(MAKEFOURCC('b','0','0','2'), 384, 0)->s.player = 0;
+    T_ASSERT(run_test_jass(
+        "function main takes nothing returns nothing\n"
+        "  call BJassAssert(GetPlayerTypedUnitCount(Player(0), \"townhall\", true, false) == 1, \"legacy identity\")\n"
+        "  call BJassAssert(GetPlayerTypedUnitCount(Player(0), \"townhall\", true, true) == 2, \"upgraded hall\")\n"
+        "  call BJassAssert(GetPlayerTypedUnitCount(Player(0), \"htow\", true, true) == 2, \"rawcode chain\")\n"
+        "  call BJassAssert(GetPlayerTypedUnitCount(Player(0), \"Town Hall\", true, true) == 2, \"profile chain\")\n"
+        "  call BJassAssert(GetPlayerTypedUnitCount(Player(0), \"riverfort\", true, true) == 1, \"cyclic branch\")\n"
+        "  call BJassAssert(GetPlayerTypedUnitCount(Player(0), \"riverfort\", true, false) == 0, \"no upgrades\")\n"
+        "endfunction"));
+    reset_entities();
+    G_SetProfileRows(old_profiles);
+    G_SetSLKRows("UnitData", old_data);
+    free_slk_rows(profiles);
+    free_slk_rows(data);
 }
 
 #endif /* BZ_TESTS */

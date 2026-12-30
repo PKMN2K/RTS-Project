@@ -177,7 +177,8 @@ static uint32_t const save_commit = MAKEFOURCC('W', '3', 'O', 'K');
 /* Browser version 13 uses waypoint generations for active Move (native 153). */
 /* Browser version 14: JASS rawcode integers are big-endian (native 154). */
 /* Browser version 15 persists allied and enemy start priorities (native 155). */
-static uint32_t const save_version = 15;
+/* Browser version 16 saves per-owner melee exposure (native 156). */
+static uint32_t const save_version = 16;
 #else
 /* Version 137 appends Stampede channel, beast and blast callbacks to the save roster. */
 /* Version 138 registers the Lava Spawn split controller callback. */
@@ -197,7 +198,8 @@ static uint32_t const save_version = 15;
 /* Version 153 uses the ring serial for active Move waypoint identity. */
 /* Version 154 stores JASS rawcode integers big-endian, as scripts see them. */
 /* Version 155 persists both start-location priority tables. */
-static uint32_t const save_version = 155;
+/* Version 156 persists CripplePlayer recipients independently of alliances. */
+static uint32_t const save_version = 156;
 
 #endif
 
@@ -627,6 +629,7 @@ static field_t const start_priority_fields[] = {
 };
 
 static field_t const level_fields[] = {
+    F(level_locals, exposed_to, F_INT),
     F(level_locals, setup.start_prio, F_STRUCT, MAX_PLAYERS, start_priority_fields),
     F(level_locals, setup.enemy_start_prio, F_STRUCT, MAX_PLAYERS, start_priority_fields),
     F(level_locals, setup.difficulty, F_INT),
@@ -3101,6 +3104,22 @@ TEST(wc3_save, current_and_default_difficulty_round_trip_independently) {
     T_EQ(level.setup.difficulty, 3u);
     T_EQ(level.setup.default_difficulty, 0u);
     remove(filename);
+}
+
+TEST(wc3_save, cripple_player_recipients_round_trip) {
+    cstring_t path = Test_TempPath("melee-exposure.bin");
+    reset_entities();
+    setup_test_world();
+    level.exposed_to[5] = (1u << 1) | (1u << 3);
+    level.exposed_to[MAX_PLAYERS - 1] = 1u << 7;
+    T_ASSERT(WriteGame(path));
+    memset(level.exposed_to, 0, sizeof(level.exposed_to));
+    level.exposed_to[0] = 1u;
+    T_ASSERT(ReadGame(path));
+    T_EQ(level.exposed_to[0], 0u);
+    T_EQ(level.exposed_to[5], (1u << 1) | (1u << 3));
+    T_EQ(level.exposed_to[MAX_PLAYERS - 1], 1u << 7);
+    remove(path);
 }
 
 TEST(wc3_save, allied_and_enemy_start_priorities_round_trip) {

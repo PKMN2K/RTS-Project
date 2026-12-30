@@ -160,6 +160,8 @@ void setup_test_world(void) {
 
 /* Every in-engine WC3 test starts from the state contract the old standalone harness provided. */
 static void reset_test_state(void) {
+    /* Fixture model indices are reused. Do not let a previous map's scenery supply a unit's animations. */
+    G_FreeModels();
     G_TestResetScoreTransition();
     G_ResetDeferredFrees();
     UI_TestResetInfoPanelIconCache();

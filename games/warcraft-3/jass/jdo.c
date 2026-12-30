@@ -234,6 +234,9 @@ JASS_CMPOP(__lt, <);
 
 static bool jass_valuehandle(cstring_t type) {
     static cstring_t const value_handles[] = {
+#define BZ_ENUM_TYPE(name, type) #type,
+        BZ_JASS_131_ENUMS(BZ_ENUM_TYPE)
+#undef BZ_ENUM_TYPE
         "race", "alliancetype", "racepreference", "igamestate", "fgamestate", "playerstate",
         "playergameresult", "unitstate", "gameevent", "playerevent", "playerunitevent", "widgetevent",
         "dialogevent", "unitevent", "limitop", "unittype", "gamespeed", "placement", "startlocprio",

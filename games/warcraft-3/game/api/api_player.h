@@ -306,45 +306,94 @@ uint32_t GetPlayerUnitCount(jass_t *j) {
     return jass_pushinteger(j, count);
 }
 
-static bool PlayerTypedUnitNameMatches(edict_t *ent, cstring_t unitName) {
-    UnitProfile_t const *profile;
+/* A query normally spans one to three forms. Custom profiles can branch or cycle. */
+typedef struct {
+    uint32_t local[8], *ids, count, capacity;
+} typedUnitSet_t;
 
-    if (!ent || !ent->class_id || !unitName || !*unitName) return false;
+static bool typed_has(typedUnitSet_t const *set, uint32_t id) {
+    FOR_LOOP(i, set->count)
+        if (set->ids[i] == id)
+            return true;
+    return false;
+}
 
-    /* UnitId2String() returns the four-character object id, while legacy
-     * campaign helpers also pass the unit's authored display/legacy name
-     * (for example "Peon"). Accept both representations. */
-    if (!strcmp(GetClassName(ent->class_id), unitName)) return true;
+/* Each class enters the traversal queue only once, including converging upgrades. */
+static void typed_add(typedUnitSet_t *set, uint32_t id) {
+    if (!id || typed_has(set, id))
+        return;
+    if (set->count == set->capacity) {
+        set->capacity *= 2;
+        uint32_t *ids = gi.MemAlloc(set->capacity * sizeof(*ids));
+        memcpy(ids, set->ids, set->count * sizeof(*ids));
+        if (set->ids != set->local)
+            gi.MemFree(set->ids);
+        set->ids = ids;
+    }
+    set->ids[set->count++] = id;
+}
 
-    profile = G_UnitProfile(ent->class_id);
-    return profile && profile->name && !strcmp(profile->name, unitName);
+/* Melee scripts use UnitData's compact name even when the profile is localized.
+ * Resolve the base before inspecting live units, since an upgrade replaces its base. */
+static void typed_resolve(typedUnitSet_t *set, cstring_t name, bool upgrades) {
+    uint32_t raw;
+    if (G_ReadRawcode(name, &raw))
+        typed_add(set, raw);
+    FOR_LOOP(i, g_UnitDataCount) {
+        UnitData_t const *row = g_UnitData + i;
+        if (row->comments && !strcasecmp(row->comments, name))
+            typed_add(set, row->id);
+    }
+    FOR_LOOP(i, g_UnitProfileCount) {
+        UnitProfile_t const *row = g_UnitProfile + i;
+        if (row->name && !strcasecmp(row->name, name))
+            typed_add(set, row->id);
+    }
+    if (!upgrades)
+        return;
+    for (uint32_t i = 0; i < set->count; i++) {
+        cstring_t list = G_UnitProfile(set->ids[i])->upgrade;
+        if (!list || !*list)
+            continue;
+        PARSE_LIST(list, token, parse_segment) {
+            if (G_ReadRawcode(token, &raw))
+                typed_add(set, raw);
+        }
+    }
 }
 
 uint32_t GetPlayerTypedUnitCount(jass_t *j) {
-    player_t *whichPlayer = jass_checkhandle(j, 1, "player");
-    cstring_t unitName = jass_checkstring(j, 2);
-    bool includeIncomplete = jass_checkboolean(j, 3);
-    bool includeUpgrades = jass_checkboolean(j, 4);
+    player_t *owner = jass_checkhandle(j, 1, "player");
+    cstring_t name = jass_checkstring(j, 2);
+    bool incomplete = jass_checkboolean(j, 3), upgrades = jass_checkboolean(j, 4);
+    typedUnitSet_t set = { .ids = set.local, .capacity = sizeof(set.local) / sizeof(*set.local) };
     int32_t count = 0;
 
-    (void)includeUpgrades; /* Unit-type upgrade equivalence is not represented yet. */
-
-    if (!whichPlayer || !unitName || !*unitName) return jass_pushinteger(j, 0);
-
+    if (!owner || !name || !*name)
+        return jass_pushinteger(j, 0);
+    typed_resolve(&set, name, upgrades);
     FOR_LOOP(i, globals.num_edicts) {
         edict_t *ent = globals.edicts + i;
-
-        if (!ent->inuse || !ent->class_id ||
-            ent->s.player != PLAYER_NUM(whichPlayer) || M_IsDead(ent) ||
-            !PlayerTypedUnitNameMatches(ent, unitName)) {
+        if (!ent->inuse || !ent->class_id || ent->s.player != PLAYER_NUM(owner) || M_IsDead(ent) ||
+            (!incomplete && G_GetConstruction(ent)))
             continue;
-        }
-        if (!includeIncomplete && G_GetConstruction(ent)) {
-            continue;
-        }
-        count++;
+        /* Custom unit names can live exclusively in a map profile override. */
+        cstring_t display = G_UnitProfile(ent->class_id)->name;
+        if (typed_has(&set, ent->class_id) || (display && !strcasecmp(display, name)))
+            count++;
     }
+    if (set.ids != set.local)
+        gi.MemFree(set.ids);
     return jass_pushinteger(j, count);
+}
+/* MeleeExposePlayer clears with an empty force, then destroys the new force immediately. */
+uint32_t CripplePlayer(jass_t *j) {
+    player_t *owner = jass_checkhandle(j, 1, "player");
+    uint32_t const *force = jass_checkhandle(j, 2, "force");
+    bool expose = jass_checkboolean(j, 3);
+    if (owner && PLAYER_NUM(owner) < MAX_PLAYERS && force)
+        level.exposed_to[PLAYER_NUM(owner)] = expose ? *force : 0;
+    return 0;
 }
 uint32_t GetPlayerStructureCount(jass_t *j) {
     player_t *whichPlayer = jass_checkhandle(j, 1, "player");
