@@ -377,6 +377,26 @@ TEST_JOBS ?= 16
 # Menu oracle tests invoke this executable even when fixture archives are warm.
 test-menu: $(BIN_DIR)/mdxtool$(EXE_EXT)
 
+# The editor writes playable maps directly. Only Test Map needs the game binary.
+WC3_EDITOR := $(BIN_DIR)/worldeditor$(EXE_EXT)
+WC3_EDITOR_CORE := $(WC3_DIR)/editor/document.c $(WC3_DIR)/editor/archive.c common/mpq.c vendor/blast/blast.c
+WC3_EDITOR_HEADERS := $(WC3_DIR)/editor/editor.h common/mpq.h
+WC3_EDITOR_TEST := $(BIN_DIR)/test_wc3_editor$(EXE_EXT)
+.PHONY: wc3-editor wc3-pair test-wc3-editor
+wc3-pair: openwarcraft3 wc3-editor
+wc3-editor: $(WC3_EDITOR)
+	@mkdir -p $(BIN_DIR)/fonts
+	@cp games/breakwater/godot/fonts/Barlow-*.ttf games/breakwater/godot/fonts/OFL.txt $(BIN_DIR)/fonts/
+
+$(WC3_EDITOR): $(WC3_DIR)/editor/main.c $(WC3_DIR)/editor/art.c $(WC3_DIR)/editor/launch.c $(WC3_DIR)/editor/desktop.h $(WC3_EDITOR_CORE) $(WC3_EDITOR_HEADERS) | $(BIN_DIR)
+	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^) $(LDFLAGS) $(LIBS) -lz -lm
+
+$(WC3_EDITOR_TEST): $(WC3_TEST_DIR)/test_editor.c $(WC3_EDITOR_CORE) $(WC3_EDITOR_HEADERS) | $(BIN_DIR)
+	$(CC) $(CFLAGS) -UNDEBUG -o $@ $(filter %.c,$^) $(LDFLAGS) -lz -lm
+
+test-wc3-editor: $(WC3_EDITOR_TEST)
+	@dir=$$(mktemp -d) && trap 'rm -rf "$$dir"' EXIT && $(WC3_EDITOR_TEST) "$$dir"
+
 # TODO: Re-enable test-browser in the default suite after a future PR validates it in CI.
 TEST_BROWSER_SUITE := # test-browser
  test: $(SHARED_LIB) $(JASS_LIB) $(SHEET_LIB) | $(BIN_DIR) $(TEST_JUNIT_DIR)
@@ -386,7 +406,7 @@ TEST_BROWSER_SUITE := # test-browser
 		$(TEST_BROWSER_SUITE) \
 		test-renderer-model test-mdx-geoset test-mdx-ui test-mdx-texture test-renderer-view test-renderer-frame test-renderer-font test-renderer-shadows test-ui-canvas test-sc2 test-wow-appearance \
 		test-wow-engine test-wow-game test-wow-entities test-wow-abilities test-wow-menu \
-		test-wow-wmo test-menu test-wc3-engine test-wc3-map-launch test-client-camera test-wc3-hero-saveload-audit test-jass-rawcodes test-render-harness test-mpq-compression
+		test-wow-wmo test-menu test-wc3-editor test-wc3-engine test-wc3-map-launch test-client-camera test-wc3-hero-saveload-audit test-jass-rawcodes test-render-harness test-mpq-compression
 
 # Lossy 33.6 kbps modem simulation; kept off the default `make test` critical path (the `stress_` suites skip a `*` run).
 .PHONY: test-stress
