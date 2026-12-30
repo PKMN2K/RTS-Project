@@ -1,6 +1,13 @@
 #include "desktop.h"
 #include "spell_panel.h"
 #include "media.h"
+#ifdef BZ_PROJECT_EDITOR
+#include "project.h"
+#include "browser.h"
+#define EDITOR_TITLE PROJECT_TITLE "  /  World Editor"
+#else
+#define EDITOR_TITLE "OpenRealm  /  World Editor"
+#endif
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,7 +21,7 @@ enum { INK = 0x10171c, PANEL = 0x19242b, LINE = 0x364750, TEXT = 0xe8eee9,
        MUTED = 0xa7bbbe, GOLD = 0xeec270, RED = 0xef655c, BLUE = 0x609cf7 };
 enum { NONE, NEW, OPEN, SAVE, SAVE_AS, TEST, UNDO, REDO, GRID, P1, P2, RACE,
        SMALL, MEDIUM, LARGE, ROC, TFT, ACCEPT, CANCEL, QUIT, RESET_VIEW, IMPORT, BACK, NEXT,
-       OVERLAY, PREV_TILE, NEXT_TILE, SPELLS, LOW_LOAD, TOOL = 40, TERRAIN_TOOL = 56, FILE_ROW = 80 };
+       OVERLAY, PREV_TILE, NEXT_TILE, SPELLS, LOW_LOAD, PROJECT, TOOL = 40, TERRAIN_TOOL = 56, FILE_ROW = 80 };
 typedef struct { SDL_Rect rect; int action; } button_t;
 static const char *races[] = {"Human", "Orc", "Undead", "Night Elf"};
 static const char *tools[] = {"Grass", "Dirt", "Path", "Rough", "Rock", "Water",
@@ -33,7 +40,7 @@ static int results[1024];
 static bool overlay, low_load;
 static char dropped[1024];
 static char name[NAME_SIZE], entry[NAME_SIZE], status[ERROR_SIZE], files[6][NAME_SIZE];
-static const char *data, *base;
+static const char *data, *base, *maps;
 static SDL_Renderer *renderer;
 static button_t buttons[64];
 static int button_count, modal, mx, my, drag, last = -1, brush = BRUSH_PATH, diameter = 1;
@@ -56,8 +63,8 @@ static void message(const char *text, bool error) {
 }
 
 static bool save(const char *to, bool replace) {
-    bool ok=terrain ? terrain_save(terrain,data,to,replace,status) :
-                      save_map(data,to,&doc.map,replace ? &saved : NULL,status);
+    bool ok=terrain ? terrain_save(terrain,maps,to,replace,status) :
+                      save_map(maps,to,&doc.map,replace ? &saved : NULL,status);
     if (!ok) {
         alert = true;
         return false;
@@ -70,28 +77,31 @@ static bool save(const char *to, bool replace) {
     return true;
 }
 
-static bool available(const char *file) {
+static bool available(const char *dir, const char *file) {
     char path[1200];
     struct stat st;
-    snprintf(path, sizeof(path), "%s/%s", data, file);
+    snprintf(path, sizeof(path), "%s/%s", dir, file);
     return !stat(path, &st);
 }
 
 static bool run(bool smoke) {
     map_t current;
     if ((dirty() && !save(name, exists)) ||
-        (!terrain && !load_map(data,name,doc.map.tft,&current,status))) {
+        (!terrain && !load_map(maps,name,doc.map.tft,&current,status))) {
         alert = true;
         return false;
     }
-    if (terrain ? !terrain_current(terrain,data,name) : memcmp(&doc.map,&current,sizeof(current))) {
+    if (terrain ? !terrain_current(terrain,maps,name) : memcmp(&doc.map,&current,sizeof(current))) {
         message("File changed. Reopen the map or use Save As.", true);
         return false;
     }
-    if (!available("War3.mpq") || (doc.map.tft && !available("War3x.mpq"))) {
+    if (!available(data,"War3.mpq") || (doc.map.tft && !available(data,"War3x.mpq"))) {
         message("Test Map needs your extracted game archives. Check -data.", true);
         return false;
     }
+#ifdef BZ_PROJECT_EDITOR
+    if (!project_refresh()) { message(project_error,true); return false; }
+#endif
     if (!launch_game(base, data, name, doc.map.tft, smoke, low_load, status)) {
         alert = true;
         return false;
@@ -102,7 +112,7 @@ static bool run(bool smoke) {
 
 static void list_files(void) {
     char dir[1200];
-    snprintf(dir, sizeof(dir), "%s/Maps/Editor", data);
+    snprintf(dir, sizeof(dir), "%s/Maps/Editor", maps);
     memset(files, 0, sizeof(files));
     DIR *folder = opendir(dir);
     if (!folder) return;
@@ -180,7 +190,7 @@ static void set_terrain(terrain_t *next, bool owned) {
 
 static bool open_saved(const char *stem, bool tft) {
     map_t selected_map;
-    if (load_map(data,stem,tft,&selected_map,status)) {
+    if (load_map(maps,stem,tft,&selected_map,status)) {
         set_terrain(NULL,false);
         memset(&doc,0,sizeof(doc));
         saved=doc.map=selected_map;
@@ -189,7 +199,7 @@ static bool open_saved(const char *stem, bool tft) {
         return true;
     }
     char path[1200];
-    snprintf(path,sizeof(path),"%s/Maps/Editor/%s.%s",data,stem,ext(tft));
+    snprintf(path,sizeof(path),"%s/Maps/Editor/%s.%s",maps,stem,ext(tft));
     terrain_t *next=terrain_open(path,NULL,tft,status);
     if (!next) return false;
     if (!next->project) {
@@ -225,7 +235,7 @@ static bool import_map(const char *path, const char *pack, const char *stem) {
         snprintf(name,sizeof(name),"%sEdit",root);
         for (int i=2;i<=9999;i++) {
             snprintf(relative,sizeof(relative),"Maps/Editor/%s.%s",name,ext(tft));
-            if (!available(relative)) break;
+            if (!available(maps,relative)) break;
             snprintf(name,sizeof(name),"%sEdit%d",root,i);
         }
     }
@@ -298,6 +308,12 @@ static void action(int id) {
     }
     if (id >= TOOL) { brush = id - TOOL; message("", false); return; }
     switch (id) {
+#ifdef BZ_PROJECT_EDITOR
+        case PROJECT:
+            modal=PROJECT;
+            browser_open();
+            break;
+#endif
         case LOW_LOAD:
             low_load=!low_load;
             message(low_load ? "Test Map uses a 30 FPS cap, 75% render scale and smaller texture levels." :
@@ -610,7 +626,11 @@ static void draw_terrain(void) {
     button(REDO,x+87,719,77,37,"Redo",false);
     button(GRID,x+171,719,71,37,"Grid",grid);
     button(RESET_VIEW,x+249,719,113,37,"Fit map",false);
+#ifdef BZ_PROJECT_EDITOR
+    label(x,766,BOLD,GOLD,PROJECT_TITLE);
+#else
     label(x,766,BODY,MUTED,doc.map.tft ? "The Frozen Throne" : "Reign of Chaos");
+#endif
     snprintf(info,sizeof(info),"%d%%",zoom*100/15);
     label(x+285,766,BODY,MUTED,info);
     if (c>=0) snprintf(info,sizeof(info),"X %d   Y %d",c%terrain->width,c/terrain->width);
@@ -624,12 +644,19 @@ static void draw_terrain(void) {
 }
 
 static void draw(void) {
+#ifdef BZ_PROJECT_EDITOR
+    if (modal==PROJECT) { browser_draw(renderer); return; }
+#endif
     if (modal==SPELLS) { spells_draw(renderer); return; }
     button_count = 0;
     char buf[128];
     fill((SDL_Rect){0,0,WIDTH,HEIGHT},INK);
     fill((SDL_Rect){0,0,WIDTH,62},PANEL);
+#ifdef BZ_PROJECT_EDITOR
+    button(PROJECT,24,11,149,40,"Project     F2",false);
+#else
     label(24,15,TITLE,GOLD,"World Editor");
+#endif
     snprintf(buf,sizeof(buf),"%s.%s%s",name,ext(doc.map.tft),dirty() ? " *" : "");
     SDL_RenderSetClipRect(renderer,&(SDL_Rect){185,5,206,48});
     label(185,20,BOLD,TEXT,buf);
@@ -674,7 +701,11 @@ static void draw(void) {
     button(REDO,x+87,719,77,37,"Redo",false);
     button(GRID,x+171,719,71,37,"Grid",grid);
     button(RESET_VIEW,x+249,719,113,37,"Fit map",false);
+#ifdef BZ_PROJECT_EDITOR
+    label(x,766,BOLD,GOLD,PROJECT_TITLE);
+#else
     label(x,766,BODY,MUTED,doc.map.tft ? "The Frozen Throne" : "Reign of Chaos");
+#endif
     label(x+254,766,BODY,MUTED,"48 x 48");
     int c = cell_at_mouse();
     if (c >= 0) snprintf(buf,sizeof(buf),"X %02d   Y %02d",c%SIDE,c/SIDE);
@@ -717,11 +748,21 @@ static void key(SDL_KeyboardEvent e) {
         if (k == SDLK_b) action(SPELLS);
         if (k == SDLK_l && !e.repeat) action(LOW_LOAD);
     } else if (k == SDLK_F5 && !e.repeat) action(TEST);
+#ifdef BZ_PROJECT_EDITOR
+    else if (k == SDLK_F2 && !e.repeat) action(PROJECT);
+#endif
     else if (k == SDLK_g) action(GRID);
     else if (k == SDLK_HOME) action(RESET_VIEW);
 }
 
 static void event(SDL_Event e) {
+#ifdef BZ_PROJECT_EDITOR
+    if (modal==PROJECT) {
+        if (browser_event(&e)) dialog(NONE);
+        if (e.type==SDL_QUIT) action(QUIT);
+        return;
+    }
+#endif
     if (modal==SPELLS) {
         spellResult_t result=spells_event(&e);
         if (e.type==SDL_DROPFILE) SDL_free(e.drop.file);
@@ -810,9 +851,25 @@ int main(int argc, char **argv) {
     bool tft = false, smoke = false, example = false, spell_demo=false, panel_capture=false;
     const char *output=NULL, *stem=NULL, *source=NULL;
     atexit(media_reset);
+#ifdef BZ_PROJECT_EDITOR
+    int startup=project_start(argc,(const char *const *)argv);
+    if (startup>=0) return startup;
+    bool show_catalog=false;
+    char initial[NAME_SIZE];
+    size_t len=strlen(project.entry)-4;
+    memcpy(initial,project.entry,len);
+    initial[len]=0;
+    tft=project.entry[len+3]=='x';
+    maps=project.root;
+#else
     data = "data/Warcraft III";
+#endif
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-data") && i+1 < argc) data = argv[++i];
+#ifdef BZ_PROJECT_EDITOR
+        else if (!strcmp(argv[i], "-project") && i+1<argc) i++;
+        else if (!strcmp(argv[i], "--catalog")) show_catalog=true;
+#endif
         else if (!strcmp(argv[i], "-map") && i+1 < argc) stem = argv[++i];
         else if (!strcmp(argv[i], "-import") && i+1 < argc) source=argv[++i];
         else if (!strcmp(argv[i], "-tft")) tft = true;
@@ -828,11 +885,19 @@ int main(int argc, char **argv) {
             return 2;
         }
     }
+#ifdef BZ_PROJECT_EDITOR
+    data=project_data();
+#endif
     if ((stem && !valid_name(stem)) || !*data || strlen(data) > 900) return 2;
     if (spell_demo) {
         if (source) return 2;
         if (!stem) stem="SpellLab";
     }
+#ifdef BZ_PROJECT_EDITOR
+    if (!stem && !source) stem=initial;
+#else
+    maps=data;
+#endif
     base=SDL_GetBasePath();
     if (!base) return 1;
     char path[1152];
@@ -848,7 +913,7 @@ int main(int argc, char **argv) {
     } else {
         strcpy(name,stem ? stem : "AlderFord");
         snprintf(path,sizeof(path),"Maps/Editor/%s.%s",name,ext(tft));
-        if (available(path)) {
+        if (available(maps,path)) {
             if (!open_saved(name,tft)) {
                 fprintf(stderr,"%s\n",status);
                 if (example || smoke || output) return 1;
@@ -867,7 +932,7 @@ int main(int argc, char **argv) {
         }
         saved=doc.map;
     }
-    snprintf(path,sizeof(path),"%s/Maps/Editor/%s.%s",data,name,ext(doc.map.tft));
+    snprintf(path,sizeof(path),"%s/Maps/Editor/%s.%s",maps,name,ext(doc.map.tft));
     if (example || smoke) {
         if (smoke ? !run(true) : !exists && !save(name,false)) {
             fprintf(stderr,"%s\n",status);
@@ -883,7 +948,7 @@ int main(int argc, char **argv) {
         puts(path);
         return 0;
     }
-    if (!available("War3.mpq")) message("No War3.mpq found. Set -data to the extracted archive folder.",true);
+    if (!available(data,"War3.mpq")) message("No War3.mpq found. Set -data to the extracted archive folder.",true);
     if (SDL_Init(SDL_INIT_VIDEO)) { fprintf(stderr,"%s\n",SDL_GetError()); return 1; }
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"linear");
     SDL_Rect bounds;
@@ -891,7 +956,7 @@ int main(int argc, char **argv) {
     if (!output && !SDL_GetDisplayUsableBounds(0,&bounds) && bounds.w>64 && bounds.h>96) {
         scale=SDL_min(scale,SDL_min((bounds.w-32)/(float)WIDTH,(bounds.h-64)/(float)HEIGHT));
     }
-    SDL_Window *window = SDL_CreateWindow("OpenRealm  /  World Editor",SDL_WINDOWPOS_CENTERED,
+    SDL_Window *window = SDL_CreateWindow(EDITOR_TITLE,SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,(int)(WIDTH*scale),(int)(HEIGHT*scale),output ? SDL_WINDOW_HIDDEN : SDL_WINDOW_RESIZABLE);
     if (window) renderer = SDL_CreateRenderer(window,-1,output ? SDL_RENDERER_SOFTWARE : 0);
     if (!renderer || SDL_RenderSetLogicalSize(renderer,WIDTH,HEIGHT) || !load_art(renderer,base,data)) {
@@ -901,6 +966,10 @@ int main(int argc, char **argv) {
     load_tiles(terrain,data);
     SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
     SDL_StopTextInput();
+#ifdef BZ_PROJECT_EDITOR
+    if (show_catalog) action(PROJECT);
+    else
+#endif
     if (panel_capture) action(SPELLS);
     int result = 0;
     bool redraw=true;

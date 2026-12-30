@@ -1,3 +1,11 @@
+# StarCraft 1.5
+
+Build the dedicated editor and standalone with `make sc15-pair`. Open **Project** with F2 to browse assets and press F5 on the map to playtest. Both programs start on Crosswind using the current Warcraft III simulation.
+
+[Project files](games/starcraft-1.5/Project) · [Build, launch and test](docs/games/starcraft-1.5/README.md) · [Editor controls](docs/games/warcraft-3/world-editor.md)
+
+---
+
 # Breakwater
 
 A standalone real-time strategy prototype in this OpenRealm fork. Command tanks and aircraft, contest the relay and destroy the red core. Godot 4.8 renders the island and handles input and audio. OpenRealm's native C code runs movement, routing, unit orders and combat. **No Warcraft III or other retail game files are required.**

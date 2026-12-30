@@ -2116,6 +2116,11 @@ void Com_Init(int argc, cstring_t *argv) {
     Cbuf_AddEarlyCommands(true);
     Cbuf_Execute();
     Cvar_EndConfig();
+#ifdef BZ_PROJECT_STARTUP
+    /* A project build may select a startup map and mount loose content before installation data. */
+    extern const char *Project_Startup(int argc, const char *const *argv);
+    FS_AddGameDirectory(Project_Startup(argc,argv));
+#endif
     /* Leave generic +commands queued until client/UI modules register commands. */
 }
 

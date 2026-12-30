@@ -1,4 +1,10 @@
 #include "desktop.h"
+#ifdef BZ_PROJECT_EDITOR
+#include "project.h"
+#define GAME_EXECUTABLE "starcraft15"
+#else
+#define GAME_EXECUTABLE "openwarcraft3"
+#endif
 #include <stdio.h>
 #include <string.h>
 #ifdef _WIN32
@@ -55,10 +61,15 @@ bool launch_game(const char *base, const char *data, const char *name, bool tft,
         return false;
     }
     snprintf(path, sizeof(path), "Maps/Editor/%s.%s", name, tft ? "w3x" : "w3m");
-    strcpy(error, "Could not launch openwarcraft3 beside the editor.");
-    char *args[7 + sizeof(economy)/sizeof(*economy) + sizeof(check)/sizeof(*check)] =
+    strcpy(error, "Could not launch " GAME_EXECUTABLE " beside the editor.");
+    char *args[9 + sizeof(economy)/sizeof(*economy) + sizeof(check)/sizeof(*check)] =
         {exe, "-data", (char *)data, tft ? "-tft":"-roc"};
     int count=4;
+#ifdef BZ_PROJECT_EDITOR
+    if (strchr(project.root,'"')) return false;
+    args[count++]="-project";
+    args[count++]=project.root;
+#endif
     if (low_load) {
         memcpy(args+count,economy,sizeof(economy));
         count+=sizeof(economy)/sizeof(*economy);
@@ -70,17 +81,17 @@ bool launch_game(const char *base, const char *data, const char *name, bool tft,
     STARTUPINFOA info = {0};
     info.cb = sizeof(info);
     char command[8192];
-    snprintf(exe, sizeof(exe), "%sopenwarcraft3.exe", base);
+    snprintf(exe, sizeof(exe), "%s" GAME_EXECUTABLE ".exe", base);
     int length=snprintf(command,sizeof(command),"\"%s\" -data \"%s\"",exe,data);
     for (int i=3; args[i]; i++) {
         if (length<0 || (size_t)length>=sizeof(command)) return false;
-        length+=snprintf(command+length,sizeof(command)-length," %s",args[i]);
+        length+=snprintf(command+length,sizeof(command)-length," \"%s\"",args[i]);
     }
     if (length<0 || (size_t)length>=sizeof(command)) return false;
     if (!CreateProcessA(exe, command, NULL, NULL, FALSE, 0, NULL, NULL, &info, &child)) return false;
     CloseHandle(child.hThread);
 #else
-    snprintf(exe, sizeof(exe), "%sopenwarcraft3", base);
+    snprintf(exe, sizeof(exe), "%s" GAME_EXECUTABLE, base);
     pid_t pid;
     if (posix_spawn(&pid, exe, NULL, NULL, args, environ)) return false;
     child = pid;

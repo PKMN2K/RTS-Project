@@ -311,6 +311,7 @@ $(TEST_JUNIT_DIR):
 	@mkdir -p $@
 
 include games/warcraft-3/game.mk
+include games/starcraft-1.5/game.mk
 include games/world-of-warcraft/game.mk
 include games/starcraft-2/game.mk
 

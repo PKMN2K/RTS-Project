@@ -24,3 +24,7 @@ __pycache__/
 eos.cfg
 dist-scripts/flathub/eos-release.yml
 /reference
+
+# Track project definitions even on case-insensitive filesystems.
+!games/starcraft-1.5/Project/Data/
+!games/starcraft-1.5/Project/Data/**
