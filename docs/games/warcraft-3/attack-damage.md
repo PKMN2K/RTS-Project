@@ -322,38 +322,36 @@ reactions and damage. An authored `Death` sequence may continue without
 repeating damage. Spell missiles retain their individual end callbacks
 and travel rules. The weapon arc does not change scripted spell movement.
 
-## Night Elf Impaling Bolt / Vorpal Blades (`Repb`)
+## Travelling line attacks
 
-ROC Ballistae use the `aline` (Artillery Line) weapon type. These are
-**ranged siege missiles**: the normal targeted attack snapshots a fixed
-impact point at its damage point and retains authored three-ring splash.
-Before `Repb`, the normal siege attack still works, but a Ballista cannot
-explicitly attack a tree. After the owner's `Repb` research finishes, the
-Ballista can target a living tree and ordinary attacks against unit targets
-also pierce targets directly behind the original impact. The TFT label is
-Vorpal Blades; its player-tech rawcode and effect contract are shared.
+| Ground weapon | Research | First impact |
+| --- | --- | --- |
+| ROC Ballista or TFT Glaive Thrower (`aline`) | Impaling Bolt or Vorpal Blades (`Repb`) | A fixed point with ordinary siege splash |
+| Gryphon Rider (`mline`) | Storm Hammers (`Rhhb`) | Direct hit using the selected missile's flight and homing profile |
 
-- Eligible units are determined from `UnitBalance.upgrades` (Upgrades Used).
-  Research is read from the **current** owner on each new attack; changing
-  player ownership or setting tech by JASS does not require cached unit state.
-- A penetrating projectile snapshots the weapon's `spillDistance` and
-  `spillRadius` fields, the launch point, attack type and splash target mask
-  at launch. An in-flight bolt (including a targeted tree attack) is unaffected
-  by research revocation.
-- A primary hit and nearby full/medium/small splash are resolved once.
-  Further valid units in the cylinder behind the impact receive physical
-  damage of the same attack type, with target armor/defense applied at impact.
-  No secondary target is hit twice, and penetration does **not** damage trees.
-- Tree attacks damage the selected tree directly; the normal splash mask may
-  omit `tree`, but `Repb` authorizes the selected tree itself.
-- `Attack Ground` is supported for `aline` siege weapons but never inherits
-  Impaling Bolt penetration, matching Blizzard's documented post-1.04 rule.
-- The line profile is serialized with the existing artillery component;
-  save format 119 adds its spill geometry and launch point.
+The stock weapons start with zero spill distance. Each upgrade adds 200 units
+through the `rasd` effect. The radius comes from the weapon row (50 in both
+stock profiles). The separate air weapon of a Gryphon Rider remains a normal
+missile. Either weapon slot can supply a line on a custom unit.
 
-The current penetration is applied at the original missile's impact rather
-than animating an additional travelling follow-through missile. Unusual map
-object data and edge-of-splash overlap remain useful retail comparison tests.
+At release, `fire_rocket` captures the selected weapon's base distance plus the
+owner's research bonus, width, origin, damage roll, attack type and target mask.
+Later research changes and movement by the shooter cannot redirect that shot.
+An explicit Attack Ground order or tree shot cannot start a line. The existing
+`Repb` permission to attack a tree still applies separately.
+
+At contact, the same missile continues from the impact point along the bearing
+from launch to contact. Each simulation step checks the newly covered segment
+against live positions and collision radii. A target can move into the path
+or dodge before the missile reaches it. Damage uses live armor and defense.
+Missile lines select enemies, while artillery lines retain siege splash targeting.
+Trees do not receive penetration damage. Primary and splash victims are marked
+so moving down the line cannot cause a second hit. Secondary hits do not
+repeat attack passives. The death animation runs at the end of the flight.
+
+Run the `wc3_combat.line_*` tests in each ruleset for launch, delayed hits,
+movement, armor changes and a save between impacts. The `wc3_save` tests
+also check the persisted line component and restored missile art.
 
 ## Weapon Target Legality And Acquisition
 
@@ -401,7 +399,7 @@ The current implementation intentionally does not invent the larger Warsmash com
 - low-ground miss and target evasion;
 - target damage-taken and final-damage listeners;
 - generic distinction between attack type and damage type / numeric-armor bypass;
-- travelling line-weapon follow-through after the primary impact and retail comparison of special weapon cases.
+- retail timing comparisons for line attacks at the edge of collision radii and on steep terrain.
 - both Attack 1 and Attack 2 target masks participate in ordinary unit target validation; the selected compatible profile drives the shared attack path. Full retail weapon-selection priorities and special weapon classes remain separate gaps;
 - separate Hero base-vs-bonus attributes for Warsmash-exact green primary-stat damage;
 - seeded combat RNG independent from unrelated `rand()` consumers;

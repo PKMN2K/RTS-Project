@@ -1739,7 +1739,8 @@ typedef struct shopStockItem_s {
     X(32, LOCUST_SWARM, locust_swarm, LocustSwarm, locustSwarm_t, LIFECYCLE_POOL_CAP, locust_swarm_fields) \
     X(33, LOCUST_MEMBER, locust_member, LocustMember, locustMember_t, LIFECYCLE_POOL_CAP, locust_member_fields) \
     X(34, IMPALE_LIFT, impale_lift, ImpaleLift, impaleLift_t, LIFECYCLE_POOL_CAP, impale_lift_fields) \
-    X(35, ATTACK_BOUNCE, attack_bounce, AttackBounce, attackBounce_t, LIFECYCLE_POOL_CAP, attack_bounce_fields)
+    X(35, ATTACK_BOUNCE, attack_bounce, AttackBounce, attackBounce_t, LIFECYCLE_POOL_CAP, attack_bounce_fields) \
+    X(36, ATTACK_LINE, attack_line, AttackLine, attackLine_t, LIFECYCLE_POOL_CAP, attack_line_fields)
 
 typedef enum {
 #define G_COMPONENT_ID(id, ID, member, Name, type, cap, fields) COMPONENT_##ID = id,
@@ -1859,12 +1860,19 @@ typedef struct artillery_s {
     component_t component;
     uint32_t attack_type, area_targets, targets_allowed;
     float area_full, area_medium, area_small, factor_medium, factor_small;
-    /* Snapshotted Aline follow-through (not Attack Ground). A zero distance
-     * disables piercing even if player technology later changes in flight. */
-    float spill_distance, spill_radius;
-    vec2_t line_origin;
     bool tree_attack_allowed;
 } artillery_t;
+
+/* Only penetrating unit attacks own this component. The slot bitmap keeps
+ * one projectile from dealing splash and line damage to the same unit. */
+typedef struct {
+    component_t component;
+    vec2_t line_origin, direction;
+    float spill_distance, spill_radius, travelled;
+    uint32_t targets;
+    bool active;
+    uint32_t struck[(MAX_ENTITIES + 31) / 32];
+} attackLine_t;
 
 /* One physical missile owns its chain. History contains identities, never
  * references to entities that may already have been removed from the map. */
@@ -3444,6 +3452,7 @@ void G_HeroSaveLoadAuditFrame(void);
 void G_FormatHeroSaveSnap(edict_t const *hero, string_t out, uint32_t out_size);
 void G_RunTimers(void);
 void G_BeginAttackFlight(edict_t *ent);
+bool S_WeaponUsesProjectile(weaponType_t weapon);
 void G_StartProjectilePresentation(edict_t *ent);
 void G_AdvanceProjectilePresentation(edict_t *ent);
 void carrion_wave_think(edict_t *wave);

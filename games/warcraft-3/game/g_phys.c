@@ -188,6 +188,11 @@ void SV_Physics_Toss(edict_t *ent) {
     attackMissile_t const *flight = ent->missile;
     edict_t *primary = ent->goalentity;
     vec3_t target;
+    attackLine_t *line = flight ? G_GetAttackLine(ent) : NULL;
+    if (line && line->active) {
+        if (!S_AdvanceAttackLine(ent, line) && !G_StartProjectileDeathPresentation(ent)) G_FreeEdict(ent);
+        return;
+    }
     bool const fixed = (ent->aiflags & AI_PROJECTILE_FIXED_TARGET) != 0;
     if (fixed) {
         channel_t const *cast = G_GetChannel(ent);
@@ -230,8 +235,7 @@ void SV_Physics_Toss(edict_t *ent) {
      * occupant of a reused slot can neither reflect nor take a direct hit. */
     if (!fixed && primary && S_UnitProjectileHit(ent)) return;
     if (fixed) {
-        S_ResolveArtilleryPointHitWithArrow(attacker, primary, &ent->s.origin2, ent->damage,
-            G_GetArtillery(ent), flight->arrow_ability, flight->arrow_level);
+        if (S_ResolveArtilleryImpact(ent, primary)) return;
     } else if (G_GetArtillery(ent)) {
         S_ResolveMissileSplashHitWithArrow(attacker, primary, &ent->s.origin2, ent->damage,
             G_GetArtillery(ent), flight->arrow_ability, flight->arrow_level);

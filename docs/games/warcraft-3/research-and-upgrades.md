@@ -169,6 +169,14 @@ supported by the verified Warsmash effect implementations. Effects remain driven
 research such as Long Rifles and Animal War Training does not use unit-rawcode
 special cases.
 
+### `rasd` — attack spill distance
+
+`Repb` and `Rhhb` use this effect in both editions. At missile launch the
+game adds the current owner's applicable bonus to the chosen line weapon's
+base spill distance. A positive combined distance and radius enable
+[travelling penetration](attack-damage.md#travelling-line-attacks).
+The effect does not change acquisition or attack range.
+
 ### `ratx` — flat attack damage
 
 For an affected runtime attack, each level's effect value is:

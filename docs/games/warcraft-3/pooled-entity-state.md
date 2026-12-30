@@ -25,7 +25,7 @@ Tests for dynamic ability ownership, blight rescans, Moon Well construction clea
 and repair rejection use the same component attachments and getters.
 
 `edict_t.components` owns an intrusive singly linked list. `waygate_t`, `avatar_t`,
-`polymorph_t`, `raven_t`, `ensnare_t`, `artillery_t`, `attackBounce_t`, `sleep_t`, `rally_t`,
+`polymorph_t`, `raven_t`, `ensnare_t`, `artillery_t`, `attackBounce_t`, `attackLine_t`, `sleep_t`, `rally_t`,
 `sacrifice_t`, `unsummon_t`, `blightGrowth_t`, `shadowMeld_t`, `militia_t`,
 `revival_t`, `buildwork_t`, `ancientRoot_t`, `goldMine_t`, `mineOverlay_t`,
 `acolyteMine_t`, `cargo_t`, `soulTrap_t`, `research_t`, `food_t`, `stock_t`, `channel_t`,
@@ -33,7 +33,7 @@ and repair rejection use the same component attachments and getters.
 `locustSwarm_t`, `locustMember_t` and `impaleLift_t` start with
 `component_t { uint32_t id; component_t *next; }`; their former edict members are
 removed. The `COMPONENT_*` enumerators in `g_local.h` (`COMPONENT_WAYGATE` through
-`COMPONENT_ATTACK_BOUNCE`) are stable exact layout IDs, independent of authored
+`COMPONENT_ATTACK_LINE`) are stable exact layout IDs, independent of authored
 ability rawcodes. There is one instance of
 each type per entity. No runtime ability inheritance or component update loop is
 introduced; existing ability procedures and scheduling retain behavior ownership.
@@ -47,6 +47,7 @@ introduced; existing ability procedures and scheduling retain behavior ownership
 | Ensnare | `s_campaign_abilities.c` | gradual DataA land or rise; a snapped land frees it | finished rise, non-flyer, zero DataA |
 | Artillery | `s_attack.c` | fixed-point projectile launch with an authored weapon | projectile teardown after `g_phys.c` impact |
 | Attack bounce | `s_nightelf_abilities.c` | Moon Glaive launch with multiple targets | missile teardown after the final hit or cancellation |
+| Attack line | `s_attack.c` | Targeted line attack with positive range and radius | missile teardown after penetration or cancellation |
 | Sleep | `s_creep_sleep.c` | `A_UNIT_INIT` for `UnitData.canSleep` units; `UnitAddSleep` enable/disable on neutrals | entity teardown; `can_sleep`/`sleeping` are the live state |
 | Rally | `s_rally.c` | `G_SetRallyPoint`/`G_SetRallyEntity`; the whole record is rewritten per assignment | `G_ResetRallyTarget`, invalid entity target, teardown |
 | Sacrifice | `s_sacrifice.c` | `G_QueueSacrifice` on the hidden result unit | queue completion; cancel keeps it until the result is freed |

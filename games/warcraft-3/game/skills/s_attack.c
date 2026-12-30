@@ -179,9 +179,6 @@ typedef struct {
     uint32_t arrow_level;
     unitAttack_t const *attack;
     uint32_t area_targets;
-    /* Aline's researched follow-through is snapshotted only for normal
-     * attacks. Explicit Attack Ground must never inherit it. */
-    bool impaling_line;
     bool tree_attack_allowed;
     bool allow_destroyer_orb;
 }  rocketDesc_t;
@@ -270,6 +267,23 @@ static void attack_override_flight(edict_t *rocket, uint32_t code) {
         rocket->missile->locked_aim = !atoi(homing) && strcasecmp(homing, "true");
 }
 
+/* Both artillery lines and missile lines use the attacker's researched
+ * spill-distance bonus. Point orders and direct tree shots cannot pierce. */
+static void attack_capture_line(edict_t *shot, edict_t *attacker, rocketDesc_t const *desc) {
+    if (!desc->attack || !desc->target || G_IsDestructable(desc->target) || !attacker->data.UnitWeapons) return;
+    if (desc->attack->weapon != WPN_ALINE && desc->attack->weapon != WPN_MLINE) return;
+    UnitWeapon_t const *weapon = desc->attack == &attacker->unit_state->attack2 ?
+        &attacker->data.UnitWeapons->attack2 : &attacker->data.UnitWeapons->attack1;
+    float const distance = weapon->spillDistance +
+        G_UnitUpgradeEffectBonus(attacker, MAKEFOURCC('r','a','s','d'));
+    if (!(distance > 0.0f && weapon->spillRadius > 0.0f) || !isfinite(distance) || !isfinite(weapon->spillRadius)) return;
+    attackLine_t *line = G_AddAttackLine(shot);
+    line->line_origin = attacker->s.origin2;
+    line->spill_distance = distance;
+    line->spill_radius = weapon->spillRadius;
+    line->targets = desc->area_targets ? desc->area_targets : desc->attack->targetsAllowed;
+}
+
 /* Spawn a projectile entity aimed at desc->target.
  * The entity is given MOVETYPE_FLYMISSILE so that SV_Physics_Toss() in
  * g_phys.c will move it each frame until it reaches the target. */
@@ -318,13 +332,6 @@ void fire_rocket(edict_t *ent, rocketDesc_t const *desc) {
             splash->factor_medium = desc->attack->factorMedium;
             splash->factor_small = desc->attack->factorSmall;
             splash->tree_attack_allowed = desc->tree_attack_allowed;
-            if (desc->impaling_line && ent->data.UnitWeapons) {
-                UnitWeapon_t const *weapon = desc->attack == &ent->unit_state->attack2 ?
-                    &ent->data.UnitWeapons->attack2 : &ent->data.UnitWeapons->attack1;
-                splash->spill_distance = MAX(0.0f, weapon->spillDistance);
-                splash->spill_radius = MAX(0.0f, weapon->spillRadius);
-                splash->line_origin = ent->s.origin2;
-            }
         }
     } else {
         rocket->goalentity = desc->target;
@@ -384,6 +391,7 @@ void fire_rocket(edict_t *ent, rocketDesc_t const *desc) {
         if (art && *art) rocket->s.model = G_RegisterModel(art);
         attack_override_flight(rocket, MAKEFOURCC('A','b','o','f'));
     }
+    attack_capture_line(rocket, ent, desc);
     rocket->owner = ent;
     rocket->movetype = MOVETYPE_FLYMISSILE;
     if (desc->attack && desc->attack->weapon == WPN_MBOUNCE && !G_GetArtillery(rocket))
@@ -880,6 +888,26 @@ bool S_ResolveAttackHitWithArrow(edict_t *attacker, edict_t *target, int damage,
     return true;
 }
 
+static void line_mark_hit(attackLine_t *line, edict_t const *victim) {
+    uint32_t const n = victim->s.number;
+    line->struck[n / 32] |= 1u << (n % 32);
+}
+
+/* Start at actual contact, retaining the bearing from the original launch.
+ * A homing hammer may have turned since release. Do not play Death here. */
+static bool attack_begin_line(edict_t *shot, edict_t *primary, attackLine_t *line) {
+    if (!line || !primary || shot->missile->reflected) return false;
+    float const length = Vector2_distance(&shot->s.origin2, &line->line_origin);
+    if (!(length > 0.001f)) return false;
+    line->direction.x = (shot->s.origin.x - line->line_origin.x) / length;
+    line->direction.y = (shot->s.origin.y - line->line_origin.y) / length;
+    shot->s.angle = atan2f(line->direction.y, line->direction.x);
+    line_mark_hit(line, primary);
+    line->active = true;
+    shot->goalentity = NULL;
+    return true;
+}
+
 /* Returning true keeps this same missile in flight for another leg. Only
  * the first victim can trigger attack passives and consume arrow effects. */
 bool S_ResolveDirectMissileHit(edict_t *shot) {
@@ -895,9 +923,10 @@ bool S_ResolveDirectMissileHit(edict_t *shot) {
         return false;
     }
     /* Damage callbacks may remove or replace either unit. */
-    return chain && !flight->reflected && attacker->inuse && attacker->spawn_time == flight->owner_spawn_time &&
-           target->inuse && target->spawn_time == flight->target_spawn_time && S_MoonGlaiveNext(shot, chain);
-
+    if (flight->reflected || !attacker->inuse || attacker->spawn_time != flight->owner_spawn_time ||
+        !target->inuse || target->spawn_time != flight->target_spawn_time) return false;
+    if (chain) return S_MoonGlaiveNext(shot, chain);
+    return attack_begin_line(shot, target, G_GetAttackLine(shot));
 }
 
 void S_ResolveAttackHit(edict_t *attacker, edict_t *target, int damage) {
@@ -943,11 +972,42 @@ static bool artillery_splash_target_allowed(edict_t *attacker, edict_t *target, 
     return flag && (mask & flag) != 0;
 }
 
+/* Sweep one server step so fast projectiles cannot skip small units. Use
+ * current positions and armor, and never scan the completed path again. */
+bool S_AdvanceAttackLine(edict_t *shot, attackLine_t *line) {
+    edict_t *attacker = shot->owner;
+    if (!attacker || !attacker->inuse || !attacker->unit_state ||
+        attacker->spawn_time != shot->missile->owner_spawn_time) return false;
+    vec2_t const start = shot->s.origin2, dir = line->direction;
+    float const remaining = line->spill_distance - line->travelled;
+    float const step = shot->velocity > 0 ? MIN(remaining, shot->velocity * FRAMETIME) : remaining;
+    vec3_t const delta = { dir.x * step, dir.y * step, 0 };
+    G_AdvanceProjectilePresentation(shot);
+    G_PushEntity3(shot, 1.0f, &delta);
+
+    FILTER_EDICTS(other, artillery_splash_target_allowed(attacker, other, line->targets, 0) &&
+                  !G_IsDestructable(other) && ((shot->aiflags & AI_PROJECTILE_FIXED_TARGET) ||
+                  S_SpellIsEnemy(attacker, other))) {
+        uint32_t const n = other->s.number;
+        if (line->struck[n / 32] & (1u << (n % 32))) continue;
+        float const x = other->s.origin.x - start.x, y = other->s.origin.y - start.y;
+        float const along = x * dir.x + y * dir.y;
+        float const collision = MAX(0.0f, other->collision);
+        if (along <= 0.0f || along > step + collision ||
+            fabsf(x * dir.y - y * dir.x) > line->spill_radius + collision) continue;
+        line_mark_hit(line, other);
+        T_Damage(other, attacker, attack_damage_type(attacker, other, shot->damage, shot->missile->attack_type));
+        if (!attacker->inuse || attacker->spawn_time != shot->missile->owner_spawn_time) return false;
+    }
+    line->travelled += step;
+    return step < remaining;
+}
+
 /* Both weapon types use the actual landing point and authored rings.
  * Only the primary victim receives attack-hit listeners. */
 static void resolve_splash_point_hit(edict_t *attacker, edict_t *primary, vec2_t const *impact, int raw_damage,
                                      struct artillery_s const *profile, bool missile_splash,
-                                     uint32_t arrow_code, uint32_t arrow_level) {
+                                     attackLine_t *line, uint32_t arrow_code, uint32_t arrow_level) {
     float max_radius;
     bool primary_hit = false;
 
@@ -975,6 +1035,7 @@ static void resolve_splash_point_hit(edict_t *attacker, edict_t *primary, vec2_t
          * factor. Zero damage must not fall through to a full direct hit. */
         if (missile_splash && other == primary) primary_hit = true;
         if (factor <= 0.0f) continue;
+        if (line) line_mark_hit(line, other);
         damage = attack_damage_type(attacker, other, (int)MAX(1.0f, (float)raw_damage * factor), profile->attack_type);
         if (other == primary) {
             primary_hit = true;
@@ -994,54 +1055,29 @@ static void resolve_splash_point_hit(edict_t *attacker, edict_t *primary, vec2_t
         S_ResolveAttackHitWithArrow(attacker, primary,
             attack_damage_type(attacker, primary, raw_damage, profile->attack_type), arrow_code, arrow_level);
     }
-    /* Impaling Bolt is a separate band extending *behind* the original unit
-     * target, along the projectile's captured launch direction. Do not apply
-     * splash and penetration twice to the same victim. */
-    if (profile->spill_distance > 0.0f && profile->spill_radius > 0.0f &&
-        primary && !G_IsDestructable(primary)) {
-        float const dx = impact->x - profile->line_origin.x;
-        float const dy = impact->y - profile->line_origin.y;
-        float const length = sqrtf(dx * dx + dy * dy);
-        if (length > 0.001f) {
-            float const nx = dx / length, ny = dy / length;
-            float const splash = MAX(profile->area_full, MAX(profile->area_medium, profile->area_small));
-            FILTER_EDICTS(other, artillery_splash_target_allowed(attacker, other, profile->area_targets, profile->targets_allowed) &&
-                          other != primary && !G_IsDestructable(other)) {
-                float const ox = other->s.origin2.x - impact->x;
-                float const oy = other->s.origin2.y - impact->y;
-                float const along = ox * nx + oy * ny;
-                float const lateral = fabsf(ox * ny - oy * nx);
-                float const collision = MAX(0.0f, other->collision);
-                if (along <= 0.0f || along > profile->spill_distance + collision ||
-                    lateral > profile->spill_radius + collision ||
-                    Vector2_distance(&other->s.origin2, impact) - collision <= splash) continue;
-                T_Damage(other, attacker,
-                    attack_damage_type(attacker, other, raw_damage, profile->attack_type));
-            }
-        }
-    }
 }
 
 void S_ResolveArtilleryPointHit(edict_t *attacker, edict_t *primary, vec2_t const *impact, int raw_damage,
                                 struct artillery_s const *profile) {
-    resolve_splash_point_hit(attacker, primary, impact, raw_damage, profile, false, 0, 0);
+    resolve_splash_point_hit(attacker, primary, impact, raw_damage, profile, false, NULL, 0, 0);
 }
 
-void S_ResolveArtilleryPointHitWithArrow(edict_t *attacker, edict_t *primary, vec2_t const *impact,
-                                        int raw_damage, struct artillery_s const *profile,
-                                        uint32_t arrow_code, uint32_t arrow_level) {
-    resolve_splash_point_hit(attacker, primary, impact, raw_damage, profile, false, arrow_code, arrow_level);
+bool S_ResolveArtilleryImpact(edict_t *shot, edict_t *primary) {
+    attackLine_t *line = G_GetAttackLine(shot);
+    resolve_splash_point_hit(shot->owner, primary, &shot->s.origin2, shot->damage, G_GetArtillery(shot),
+                             false, line, shot->missile->arrow_ability, shot->missile->arrow_level);
+    return attack_begin_line(shot, primary, line);
 }
 
 void S_ResolveMissileSplashHit(edict_t *attacker, edict_t *primary, vec2_t const *impact, int raw_damage,
                                struct artillery_s const *profile) {
-    resolve_splash_point_hit(attacker, primary, impact, raw_damage, profile, true, 0, 0);
+    resolve_splash_point_hit(attacker, primary, impact, raw_damage, profile, true, NULL, 0, 0);
 }
 
 void S_ResolveMissileSplashHitWithArrow(edict_t *attacker, edict_t *primary, vec2_t const *impact,
                                        int raw_damage, struct artillery_s const *profile,
                                        uint32_t arrow_code, uint32_t arrow_level) {
-    resolve_splash_point_hit(attacker, primary, impact, raw_damage, profile, true, arrow_code, arrow_level);
+    resolve_splash_point_hit(attacker, primary, impact, raw_damage, profile, true, NULL, arrow_code, arrow_level);
 }
 
 void S_ResolveArtilleryHit(edict_t *attacker, edict_t *target, int raw_damage) {
@@ -1139,8 +1175,6 @@ static void throw_missile(edict_t *ent) {
         .damage = damage,
         .attack_type = atk->type,
         .attack = atk,
-        .impaling_line = atk->weapon == WPN_ALINE && G_ImpalingBoltResearchLevel(ent) > 0 &&
-                         !G_IsDestructable(other),
         .tree_attack_allowed = atk->weapon == WPN_ALINE &&
                                G_ImpalingBoltResearchLevel(ent) > 0 && G_IsDestructable(other),
         .area_targets = ent->data.UnitWeapons ? (atk == &ent->unit_state->attack2 ? ent->data.UnitWeapons->attack2.areaTargets : ent->data.UnitWeapons->attack1.areaTargets) : 0,
@@ -1165,10 +1199,13 @@ static void throw_missile(edict_t *ent) {
 }
 
 /* Instant weapons use the direct damage callback even at long range. */
-static bool attack_uses_projectile(edict_t const *ent) {
-    weaponType_t const weapon = ACTIVE_ATTACK(ent)->weapon;
+bool S_WeaponUsesProjectile(weaponType_t weapon) {
     return weapon == WPN_MISSILE || weapon == WPN_ARTILLERY || weapon == WPN_MSPLASH ||
-           weapon == WPN_MBOUNCE || weapon == WPN_ALINE;
+           weapon == WPN_MBOUNCE || weapon == WPN_ALINE || weapon == WPN_MLINE;
+}
+
+static bool attack_uses_projectile(edict_t const *ent) {
+    return S_WeaponUsesProjectile(ACTIVE_ATTACK(ent)->weapon);
 }
 
 /* AttackHalfAngle is in radians. The propulsion window governs translation only. */

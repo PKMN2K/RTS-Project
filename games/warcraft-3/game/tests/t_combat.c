@@ -4066,7 +4066,7 @@ TEST(wc3_combat, aline_impaling_bolt_snapshots_spill_at_launch_not_attack_ground
     }
     T_NOT_NULL(missile);
     if (missile) {
-        artillery_t const *profile = G_GetArtillery(missile);
+        attackLine_t const *profile = G_GetAttackLine(missile);
         T_ASSERT(missile->aiflags & AI_PROJECTILE_FIXED_TARGET);
         T_NOT_NULL(profile);
         if (profile) {
@@ -4075,7 +4075,7 @@ TEST(wc3_combat, aline_impaling_bolt_snapshots_spill_at_launch_not_attack_ground
             T_FEQ(profile->line_origin.x, 0.0f, 0.001f);
         }
         G_SetPlayerTechResearched(&game.clients[0], tech, 0);
-        T_FEQ(G_GetArtillery(missile)->spill_distance, 250.0f, 0.001f);
+        T_FEQ(G_GetAttackLine(missile)->spill_distance, 250.0f, 0.001f);
     }
     G_SetPlayerTechResearched(&game.clients[0], tech, 1);
     T_ASSERT(S_OrderAttackGround(attacker, &point));
@@ -4083,11 +4083,13 @@ TEST(wc3_combat, aline_impaling_bolt_snapshots_spill_at_launch_not_attack_ground
     attacker->currentmove->think(attacker);
     attacker->wait = 0.01f;
     attacker->currentmove->think(attacker);
+    bool saw_ground_shot = false;
     FILTER_EDICTS(ent, ent->owner == attacker && ent->movetype == MOVETYPE_FLYMISSILE && ent != missile) {
-        artillery_t const *profile = G_GetArtillery(ent);
-        T_NOT_NULL(profile);
-        if (profile) T_FEQ(profile->spill_distance, 0.0f, 0.001f);
+        T_NOT_NULL(G_GetArtillery(ent));
+        T_NULL(G_GetAttackLine(ent));
+        saw_ground_shot = true;
     }
+    T_ASSERT(saw_ground_shot);
     G_SetPlayerTechResearched(&game.clients[0], tech, 0);
 }
 
@@ -4169,40 +4171,143 @@ TEST(wc3_combat, researched_demolisher_burning_oil_attack_uses_authored_missile)
     G_TestPopAbilityConfig();
 }
 
-TEST(wc3_combat, impaling_bolt_hits_behind_primary_only_once_without_tree_followthrough) {
-    edict_t *attacker, *primary, *splash, *behind, *off_line, *ahead, *tree;
-    artillery_t profile = { .attack_type = ATK_NORMAL, .area_targets = WC3_TARGET_FLAG_GROUND,
-        .targets_allowed = WC3_TARGET_FLAG_GROUND, .area_full = 35.0f,
-        .spill_distance = 250.0f, .spill_radius = 40.0f,
-        .line_origin = {0.0f, 0.0f} };
-    vec2_t impact = {200.0f, 0.0f};
+/* Fire through the regular windup. Both stock weapons use a zero base
+ * distance with the actual distance supplied by a researched rasd row. */
+static edict_t *launch_line(weaponType_t type, bool researched, bool second) {
+    static UnitProfile_t const art = { .attack = {{ .arc = 0.05f }, { .arc = 0.15f, .homing = true }} };
+    static UnitBalance_t const balance = { .upgrades = "Repb,Rhhb" };
+    static UnitWeapons_t const weapons = { .attacksEnabled = 3,
+        .attack1 = { .areaTargets = WC3_TARGET_FLAG_GROUND, .spillRadius = 50 },
+        .attack2 = { .areaTargets = WC3_TARGET_FLAG_GROUND, .spillRadius = 24, .spillDistance = 30 } };
+    static char const tech[] =
+        "ID;PWXL;N;E\nB;X4;Y3;D0\n"
+        "C;X1;Y1;K\"upgradeid\"\nC;X2;K\"effect1\"\nC;X3;K\"base1\"\nC;X4;K\"mod1\"\n"
+        "C;X1;Y2;K\"Repb\"\nC;X2;K\"rasd\"\nC;X3;K200\nC;X4;K0\n"
+        "C;X1;Y3;K\"Rhhb\"\nC;X2;K\"rasd\"\nC;X3;K260\nC;X4;K0\nE\n";
+    uint32_t const id = type == WPN_ALINE ? MAKEFOURCC('R','e','p','b') : MAKEFOURCC('R','h','h','b');
+    setup_test_world();
+    reset_entities();
+    ((mapInfo_t *)level.mapinfo)->players[0].playerType = kPlayerTypeHuman;
+    ((mapInfo_t *)level.mapinfo)->players[1].playerType = kPlayerTypeComputer;
+    slkTestData_t *rows = parse_slk_string(tech), *old = G_SetSLKRows("UpgradeData", rows);
+    edict_t *source = alloc_test_unit(type == WPN_ALINE ? MAKEFOURCC('e','b','a','l') : MAKEFOURCC('h','g','r','y'), 0, 0);
+    edict_t *primary = bounce_victim(400, 0);
+    source->data.UnitProfile = &art;
+    source->data.UnitBalance = &balance;
+    source->data.UnitWeapons = &weapons;
+    source->goalentity = primary;
+    source->unit_state->attack_target_spawn_time = primary->spawn_time;
+    source->unit_state->attack1.type = ATK_PIERCE;
+    source->unit_state->attack1.targetsAllowed = WC3_TARGET_FLAG_AIR;
+    unitAttack_t *weapon = second ? &source->unit_state->attack2 : &source->unit_state->attack1;
+    *weapon = MAKE(unitAttack_t, .type = ATK_CHAOS, .weapon = type, .range = 600, .damageBase = 100,
+                   .targetsAllowed = WC3_TARGET_FLAG_GROUND, .damagePoint = 0.1f, .cooldown = 3.5f,
+                   .areaFull = 25, .areaMedium = 50, .areaSmall = 150, .factorMedium = 0.4f, .factorSmall = 0.25f);
+    weapon->projectile.speed = 1000;
+    weapon->projectile.arc = art.attack[second].arc;
+    weapon->projectile.model = G_RegisterModel("TestUI\\Models\\anim_projectile.mdx");
+    G_SetPlayerTechResearched(&game.clients[0], id, researched);
+    attack_ranged(source);
+    source->wait = 0.01f;
+    source->currentmove->think(source);
+    /* A change after release cannot shorten, extend or redirect the line. */
+    G_SetPlayerTechResearched(&game.clients[0], id, 0);
+    G_SetSLKRows("UpgradeData", old);
+    free_slk_rows(rows);
+    FILTER_EDICTS(shot, shot->owner == source && shot->movetype == MOVETYPE_FLYMISSILE) return shot;
+    return NULL;
+}
 
-    setup_test_world(); reset_entities();
-    attacker = make_combat_unit(MAKEFOURCC('e','b','a','l'), 500.0f, 0.0f, 0.0f);
-    primary = make_combat_unit(MAKEFOURCC('h','f','o','o'), 500.0f, 200.0f, 0.0f);
-    splash = make_combat_unit(MAKEFOURCC('h','f','o','o'), 500.0f, 225.0f, 0.0f);
-    behind = make_combat_unit(MAKEFOURCC('h','f','o','o'), 500.0f, 360.0f, 0.0f);
-    off_line = make_combat_unit(MAKEFOURCC('h','f','o','o'), 500.0f, 360.0f, 90.0f);
-    ahead = make_combat_unit(MAKEFOURCC('h','f','o','o'), 500.0f, 90.0f, 0.0f);
-    tree = G_Spawn(); tree->targtype = TARG_TREE; tree->s.origin2 = (vec2_t){340, 0};
-    tree->health.value = tree->health.max_value = 500.0f;
+TEST(wc3_combat, line_impaling_bolt_sweeps_after_splash_without_hitting_twice) {
+    edict_t *shot = launch_line(WPN_ALINE, true, false);
+    T_NOT_NULL(shot);
+    if (!shot) return;
+    edict_t *primary = shot->goalentity, *splash = bounce_victim(475, 0);
+    edict_t *behind = bounce_victim(580, 0), *off = bounce_victim(580, 90);
+    edict_t *ahead = bounce_victim(210, 0);
+    shot->owner->s.origin.y = 350;
+    FOR_LOOP(i, 4) G_RunEntity(shot);
+    T_FEQ(primary->health.value, 400, 0.001f);
+    T_FEQ(splash->health.value, 475, 0.001f);
+    T_FEQ(behind->health.value, 500, 0.001f);
+    T_ASSERT(shot->movetype == MOVETYPE_FLYMISSILE);
+    if (shot->movetype != MOVETYPE_FLYMISSILE) return;
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.x, 500, 0.001f);
+    T_FEQ(behind->health.value, 500, 0.001f);
+    /* A splash victim running downrange must remain excluded after load. */
+    splash->s.origin.x = 570;
+    cstring_t path = Test_TempPath("wc3-bolt.bin");
+    T_ASSERT(WriteGame(path));
+    G_RunEntity(shot);
+    T_ASSERT(ReadGame(path));
+    remove(path);
+    edict_t *tree = G_Spawn();
+    tree->targtype = TARG_TREE;
+    tree->s.origin2 = MAKE(vec2_t, 570, 0);
+    tree->health.value = tree->health.max_value = 500;
     G_AddDestructable(tree);
-    edict_t *units[] = {primary, splash, behind, off_line, ahead};
-    FOR_LOOP(i, sizeof(units) / sizeof(units[0])) {
-        units[i]->targtype = TARG_GROUND;
-        units[i]->unit_state->defense_type = 7;
-        units[i]->unit_state->armor_value = 0.0f;
+    behind->unit_state->armor_value = 10;
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.x, 600, 0.001f);
+    T_ASSERT(shot->aiflags & AI_PROJECTILE_DEATH_PRESENTATION);
+    T_FEQ(primary->health.value, 400, 0.001f);
+    T_FEQ(splash->health.value, 475, 0.001f);
+    T_FEQ(behind->health.value, 438, 0.001f);
+    T_FEQ(off->health.value, 500, 0.001f);
+    T_FEQ(ahead->health.value, 500, 0.001f);
+    T_FEQ(tree->health.value, 500, 0.001f);
+}
+
+TEST(wc3_combat, line_storm_hammer_second_slot_tracks_turn_and_live_lane) {
+    edict_t *shot = launch_line(WPN_MLINE, true, true);
+    T_NOT_NULL(shot);
+    if (!shot) return;
+    edict_t *primary = shot->goalentity;
+    /* Custom Gryphons can still have the old Asth splash bands on
+     * Attack 1. Those must not add instant radial damage to a hammer. */
+    shot->owner->unit_state->ranks[0] = MAKE(heroability_t, .code = MAKEFOURCC('A','s','t','h'), .level = 1);
+    shot->owner->unit_state->attack1.areaSmall = 150;
+    shot->owner->unit_state->attack1.factorSmall = 0.25f;
+    primary->s.origin2 = MAKE(vec2_t, 0, 400);
+    edict_t *early = bounce_victim(0, 475), *out = bounce_victim(0, 570);
+    edict_t *in = bounce_victim(110, 670), *ally = bounce_victim(0, 540);
+    edict_t *wide = bounce_victim(30, 610), *past = bounce_victim(0, 700);
+    ally->s.player = 0;
+    FOR_LOOP(i, 3) G_RunEntity(shot);
+    T_FEQ(primary->health.value, 500, 0.001f);
+    G_RunEntity(shot);
+    T_FEQ(primary->health.value, 400, 0.001f);
+    T_FEQ(early->health.value, 500, 0.001f);
+    G_RunEntity(shot);
+    T_FEQ(early->health.value, 400, 0.001f);
+    early->s.origin.y = 550;
+    out->s.origin.x = 120;
+    in->s.origin.x = 0;
+    G_RunEntity(shot);
+    T_FEQ(in->health.value, 500, 0.001f);
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.y, 690, 0.001f);
+    T_FEQ(early->health.value, 400, 0.001f);
+    T_FEQ(in->health.value, 400, 0.001f);
+    T_FEQ(out->health.value, 500, 0.001f);
+    T_FEQ(ally->health.value, 500, 0.001f);
+    T_FEQ(wide->health.value, 500, 0.001f);
+    T_FEQ(past->health.value, 500, 0.001f);
+}
+
+TEST(wc3_combat, line_zero_distance_without_research_only_hits_primary) {
+    weaponType_t const types[] = { WPN_ALINE, WPN_MLINE };
+    FOR_LOOP(i, 2) {
+        edict_t *shot = launch_line(types[i], false, false);
+        T_NOT_NULL(shot);
+        if (!shot) continue;
+        edict_t *primary = shot->goalentity, *behind = bounce_victim(580, 0);
+        FOR_LOOP(k, 4) G_RunEntity(shot);
+        T_FEQ(primary->health.value, 400, 0.001f);
+        T_FEQ(behind->health.value, 500, 0.001f);
+        T_ASSERT(shot->aiflags & AI_PROJECTILE_DEATH_PRESENTATION);
     }
-    attacker->unit_state->attack1.type = ATK_NORMAL;
-    attacker->unit_state->attack1.weapon = WPN_ALINE;
-    attacker->unit_state->attack1.targetsAllowed = WC3_TARGET_FLAG_GROUND;
-    S_ResolveArtilleryPointHit(attacker, primary, &impact, 100, &profile);
-    T_FEQ(primary->health.value, 400.0f, 0.001f);
-    T_FEQ(splash->health.value, 400.0f, 0.001f); /* not also pierced */
-    T_FEQ(behind->health.value, 400.0f, 0.001f);
-    T_FEQ(off_line->health.value, 500.0f, 0.001f);
-    T_FEQ(ahead->health.value, 500.0f, 0.001f);
-    T_FEQ(tree->health.value, 500.0f, 0.001f);
 }
 
 /* A hero's Agility increases attack speed (+2%/point), dividing the windup and

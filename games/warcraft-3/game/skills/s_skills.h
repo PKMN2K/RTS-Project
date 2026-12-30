@@ -557,8 +557,8 @@ void S_ResolveMissileSplashHit(edict_t *attacker, edict_t *primary, vec2_t const
                                struct artillery_s const *profile);
 void S_ResolveMissileSplashHitWithArrow(edict_t *attacker, edict_t *primary, vec2_t const *impact, int raw_damage,
                                         struct artillery_s const *profile, uint32_t arrow_code, uint32_t arrow_level);
-void S_ResolveArtilleryPointHitWithArrow(edict_t *attacker, edict_t *primary, vec2_t const *impact, int raw_damage,
-                                         struct artillery_s const *profile, uint32_t arrow_code, uint32_t arrow_level);
+bool S_ResolveArtilleryImpact(edict_t *shot, edict_t *primary);
+bool S_AdvanceAttackLine(edict_t *shot, attackLine_t *line);
 bool S_OrderAttackGround(edict_t *unit, vec2_t const *point);
 void S_ReincarnationOnDeath(edict_t *unit);
 void S_SpawnReincarnationReturnEffect(edict_t *unit, uint32_t ability_id, wc3EffectType_t effect_type);

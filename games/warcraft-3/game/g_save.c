@@ -181,7 +181,8 @@ static uint32_t const save_commit = MAKEFOURCC('W', '3', 'O', 'K');
 /* Version 17 saves authored projectile and pulse progress. */
 /* Version 18 preserves attack missile aim, target identity and arc progress. */
 /* Version 19 saves active weapon bounce chains. */
-static uint32_t const save_version = 19;
+/* Version 20 persists the travelling line and its hit history. */
+static uint32_t const save_version = 20;
 #else
 /* Version 137 appends Stampede channel, beast and blast callbacks to the save roster. */
 /* Version 138 registers the Lava Spawn split controller callback. */
@@ -205,7 +206,8 @@ static uint32_t const save_version = 19;
 /* Version 157 saves authored projectile and pulse progress. */
 /* Version 158 preserves attack missile aim, target identity and arc progress. */
 /* Version 159 saves active weapon bounce chains. */
-static uint32_t const save_version = 159;
+/* Version 160 persists the travelling line and its hit history. */
+static uint32_t const save_version = 160;
 
 #endif
 
@@ -727,14 +729,20 @@ static field_t const attack_bounce_fields[] = {
     { NULL, 0, 0, 0, 0, 0 }
 };
 
+static field_t const attack_line_fields[] = {
+    TF(attackLine_t, line_origin, F_VECTOR), TF(attackLine_t, direction, F_VECTOR),
+    TF(attackLine_t, spill_distance, F_FLOAT), TF(attackLine_t, spill_radius, F_FLOAT),
+    TF(attackLine_t, travelled, F_FLOAT), TF(attackLine_t, targets, F_INT),
+    TF(attackLine_t, active, F_INT), TF(attackLine_t, struck, F_INT),
+    { NULL, 0, 0, 0, 0, 0 }
+};
+
 static field_t const artillery_fields[] = {
     TF(artillery_t, attack_type, F_INT), TF(artillery_t, area_targets, F_INT),
     TF(artillery_t, targets_allowed, F_INT),
     TF(artillery_t, area_full, F_FLOAT), TF(artillery_t, area_medium, F_FLOAT),
     TF(artillery_t, area_small, F_FLOAT), TF(artillery_t, factor_medium, F_FLOAT),
     TF(artillery_t, factor_small, F_FLOAT),
-    TF(artillery_t, spill_distance, F_FLOAT), TF(artillery_t, spill_radius, F_FLOAT),
-    TF(artillery_t, line_origin, F_VECTOR),
     TF(artillery_t, tree_attack_allowed, F_INT), { NULL, 0, 0, 0, 0, 0 }
 };
 
@@ -2791,13 +2799,9 @@ static void RebindEntityModels(edict_t *ent) {
         ent->s.model = G_RegisterModel(model_filename);
     }
     if (!ent->unit_state) return;
-    if (ent->unit_state->attack1.weapon == WPN_MISSILE || ent->unit_state->attack1.weapon == WPN_ARTILLERY ||
-        ent->unit_state->attack1.weapon == WPN_MSPLASH || ent->unit_state->attack1.weapon == WPN_MBOUNCE ||
-        ent->unit_state->attack1.weapon == WPN_ALINE)
+    if (S_WeaponUsesProjectile(ent->unit_state->attack1.weapon))
         ent->unit_state->attack1.projectile.model = G_RegisterModel(ent->data.UnitProfile->attack[0].art);
-    if (ent->unit_state->attack2.weapon == WPN_MISSILE || ent->unit_state->attack2.weapon == WPN_ARTILLERY ||
-        ent->unit_state->attack2.weapon == WPN_MSPLASH || ent->unit_state->attack2.weapon == WPN_MBOUNCE ||
-        ent->unit_state->attack2.weapon == WPN_ALINE)
+    if (S_WeaponUsesProjectile(ent->unit_state->attack2.weapon))
         ent->unit_state->attack2.projectile.model = G_RegisterModel(ent->data.UnitProfile->attack[1].art);
 }
 
@@ -3401,7 +3405,7 @@ TEST(wc3_save, moon_glaive_mbounce_missile_art_survives_save_load) {
 TEST(wc3_save, impaling_bolt_aline_missile_art_survives_save_load) {
     static char const profile_slk[] =
         "C;Y1;X1;K\"id\"\nC;Y1;X2;K\"Missileart\"\n"
-        "C;Y2;X1;K\"hfoo\"\nC;Y2;X2;K\"TestUI\\\\Missiles\\\\glaive.mdx\"\nE\n";
+        "C;Y2;X1;K\"hfoo\"\nC;Y2;X2;K\"TestUI\\\\Missiles\\\\glaive.mdx,TestUI\\\\Missiles\\\\hammer.mdx\"\nE\n";
     cstring_t const filename = Test_TempPath("wc3-save-aline-art.bin");
     slkTestData_t *rows = parse_slk_string(profile_slk), *old = G_SetProfileRows(rows);
     edict_t *unit;
@@ -3412,11 +3416,16 @@ TEST(wc3_save, impaling_bolt_aline_missile_art_survives_save_load) {
     unit->s.flags |= EF_UNIT;
     unit->unit_state->attack1.weapon = WPN_ALINE;
     unit->unit_state->attack1.projectile.model = 99;
+    unit->unit_state->attack2.weapon = WPN_MLINE;
+    unit->unit_state->attack2.projectile.model = 98;
     T_ASSERT(WriteGame(filename));
     T_ASSERT(save_test_read_with_model_stub(filename));
     T_ASSERT(save_test_model_index(unit->data.UnitProfile->attack[0].art, false) > 0);
     T_EQ(unit->unit_state->attack1.projectile.model,
          save_test_model_index(unit->data.UnitProfile->attack[0].art, false));
+    T_ASSERT(save_test_model_index(unit->data.UnitProfile->attack[1].art, false) > 0);
+    T_EQ(unit->unit_state->attack2.projectile.model,
+         save_test_model_index(unit->data.UnitProfile->attack[1].art, false));
     G_SetProfileRows(old); free_slk_rows(rows);
     remove(filename);
 }
@@ -4079,9 +4088,9 @@ TEST(wc3_save, all_sparse_pools_restore_records_and_entity_references) {
     G_GetRaven(unit)->rise_state = RAVEN_RISE_ACTIVE;
     G_GetEnsnare(unit)->phase = ENSNARE_HEIGHT_RISE;
     G_GetArtillery(unit)->area_full = 40.0f;
-    G_GetArtillery(unit)->spill_distance = 320.0f;
-    G_GetArtillery(unit)->spill_radius = 60.0f;
-    G_GetArtillery(unit)->line_origin = (vec2_t){12.0f, 34.0f};
+    G_AddAttackLine(unit)->spill_distance = 320.0f;
+    G_GetAttackLine(unit)->spill_radius = 60.0f;
+    G_GetAttackLine(unit)->line_origin = (vec2_t){12.0f, 34.0f};
     G_GetArtillery(unit)->tree_attack_allowed = true;
     G_GetCargo(unit)->count = 1;
     G_GetCargo(unit)->units[0] = target;
@@ -4156,10 +4165,10 @@ TEST(wc3_save, all_sparse_pools_restore_records_and_entity_references) {
     T_EQ(G_GetRaven(unit)->rise_state, RAVEN_RISE_ACTIVE);
     T_EQ(G_GetEnsnare(unit)->phase, ENSNARE_HEIGHT_RISE);
     T_FEQ(G_GetArtillery(unit)->area_full, 40.0f, 0.001f);
-    T_FEQ(G_GetArtillery(unit)->spill_distance, 320.0f, 0.001f);
-    T_FEQ(G_GetArtillery(unit)->spill_radius, 60.0f, 0.001f);
-    T_FEQ(G_GetArtillery(unit)->line_origin.x, 12.0f, 0.001f);
-    T_FEQ(G_GetArtillery(unit)->line_origin.y, 34.0f, 0.001f);
+    T_FEQ(G_GetAttackLine(unit)->spill_distance, 320.0f, 0.001f);
+    T_FEQ(G_GetAttackLine(unit)->spill_radius, 60.0f, 0.001f);
+    T_FEQ(G_GetAttackLine(unit)->line_origin.x, 12.0f, 0.001f);
+    T_FEQ(G_GetAttackLine(unit)->line_origin.y, 34.0f, 0.001f);
     T_ASSERT(G_GetArtillery(unit)->tree_attack_allowed);
     T_FEQ(G_GetWaygate(unit)->destination.x, 128, 0.001f);
     T_FEQ(G_GetWaygate(unit)->destination.y, 256, 0.001f);

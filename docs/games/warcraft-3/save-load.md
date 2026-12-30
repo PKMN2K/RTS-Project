@@ -1397,3 +1397,18 @@ messages are unchanged.
 `wc3_combat.bounce_separate_flights_recheck_armor_and_resume_after_save`
 reloads between the first and second hits. The next enemy must take damage
 using its live armor, and the chain must skip the closer, previously hit unit.
+
+## Travelling attack lines
+
+Native version 160 and browser version 20 move penetration geometry from
+artillery to the optional `attack_line` component (ID 36). Its fields retain
+launch origin, direction, distance, width, target mask, distance travelled,
+the current phase and a bitmap of previously hit entity slots. This covers
+both the approach and the continuation of a shot. An active line can resume
+without a goal entity. Artillery still stores the splash rings and tree
+permission. Earlier match saves fail the version check. The map and network
+formats are unchanged.
+
+`wc3_combat.line_impaling_bolt_sweeps_after_splash_without_hitting_twice`
+reloads partway through penetration, then moves the projectile through a
+previous splash victim and a fresh target with changed armor.

@@ -1132,6 +1132,10 @@ void S_HumanAttackSplash(edict_t *attacker, edict_t *target, int damage) {
     uint32_t barrage = G_UnitAbilityLevel(attacker, MAKEFOURCC('A','r','o','c'));
     uint32_t storm = G_UnitAbilityLevel(attacker, MAKEFOURCC('A','s','t','h'));
     uint32_t fire_orb = G_UnitAbilityLevel(attacker, MAKEFOURCC('A','I','f','b'));
+    /* Missile Line already delivers Storm Hammers through the travelling
+     * projectile. Keep the older Asth splash only for non-line profiles. */
+    if (attacker->unit_state->attack1.weapon == WPN_MLINE ||
+        attacker->unit_state->attack2.weapon == WPN_MLINE) storm = 0;
     float radius = storm ? attacker->unit_state->attack1.areaSmall : flak ? S_SpellData(MAKEFOURCC('A','f','l','k'), flak, 2) :
                    barrage ? S_SpellNumber(MAKEFOURCC('A','r','o','c'), ABILITY_NUMBER_AREA, barrage) : 0.0f;
     uint32_t count = 0, limit = barrage ? (uint32_t)S_SpellData(MAKEFOURCC('A','r','o','c'), barrage, 3) : UINT_MAX;
