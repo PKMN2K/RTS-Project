@@ -3,13 +3,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <ctype.h>
 #include <sys/stat.h>
 
 enum { WIDTH = 1184, HEIGHT = 844, LEFT = 24, TOP = 80, CANVAS = 720 };
 enum { INK = 0x10171c, PANEL = 0x19242b, LINE = 0x364750, TEXT = 0xe8eee9,
        MUTED = 0xa7bbbe, GOLD = 0xeec270, RED = 0xef655c, BLUE = 0x609cf7 };
 enum { NONE, NEW, OPEN, SAVE, SAVE_AS, TEST, UNDO, REDO, GRID, P1, P2, RACE,
-       SMALL, MEDIUM, LARGE, ROC, TFT, ACCEPT, CANCEL, QUIT, RESET_VIEW, TOOL = 40, FILE_ROW = 80 };
+       SMALL, MEDIUM, LARGE, ROC, TFT, ACCEPT, CANCEL, QUIT, RESET_VIEW, IMPORT, BACK, NEXT,
+       OVERLAY, PREV_TILE, NEXT_TILE, TOOL = 40, TERRAIN_TOOL = 56, FILE_ROW = 80 };
 typedef struct { SDL_Rect rect; int action; } button_t;
 static const char *races[] = {"Human", "Orc", "Undead", "Night Elf"};
 static const char *tools[] = {"Grass", "Dirt", "Path", "Rough", "Rock", "Water",
@@ -21,6 +24,12 @@ static const char *troops[][4] = {
 
 static document_t doc;
 static map_t saved;
+static terrain_t *terrain;
+static int selected_tile, tile_page, page, selected, matches, catalog_size;
+static catalog_item_t catalog[1024];
+static int results[1024];
+static bool overlay;
+static char dropped[1024];
 static char name[NAME_SIZE], entry[NAME_SIZE], status[ERROR_SIZE], files[6][NAME_SIZE];
 static const char *data, *base;
 static SDL_Renderer *renderer;
@@ -30,7 +39,12 @@ static int zoom = 15, pan_x, pan_y;
 static bool exists, grid, edition, quit, alert, discard;
 static const SDL_Rect canvas = {LEFT, TOP, CANVAS, CANVAS};
 
-static bool dirty(void) { return !exists || memcmp(&saved, &doc.map, sizeof(saved)); }
+static bool dirty(void) {
+    return !exists || (terrain ? terrain_dirty(terrain) : memcmp(&saved,&doc.map,sizeof(saved)));
+}
+static bool changed(void) {
+    return terrain ? terrain_dirty(terrain) : memcmp(&saved,&doc.map,sizeof(saved));
+}
 static const char *ext(bool tft) { return tft ? "w3x" : "w3m"; }
 static int clamp(int n, int high) { return n < 0 ? 0 : n > high ? high : n; }
 
@@ -40,7 +54,9 @@ static void message(const char *text, bool error) {
 }
 
 static bool save(const char *to, bool replace) {
-    if (!save_map(data, to, &doc.map, replace ? &saved : NULL, status)) {
+    bool ok=terrain ? terrain_save(terrain,data,to,replace,status) :
+                      save_map(data,to,&doc.map,replace ? &saved : NULL,status);
+    if (!ok) {
         alert = true;
         return false;
     }
@@ -61,11 +77,12 @@ static bool available(const char *file) {
 
 static bool run(bool smoke) {
     map_t current;
-    if ((dirty() && !save(name, exists)) || !load_map(data, name, doc.map.tft, &current, status)) {
+    if ((dirty() && !save(name, exists)) ||
+        (!terrain && !load_map(data,name,doc.map.tft,&current,status))) {
         alert = true;
         return false;
     }
-    if (memcmp(&doc.map, &current, sizeof(current))) {
+    if (terrain ? !terrain_current(terrain,data,name) : memcmp(&doc.map,&current,sizeof(current))) {
         message("File changed. Reopen the map or use Save As.", true);
         return false;
     }
@@ -100,13 +117,41 @@ static void list_files(void) {
     closedir(folder);
 }
 
+static const char *filename(const char *path) {
+    const char *base_name=path;
+    for (const char *p=path;*p;p++) if (*p=='/' || *p=='\\') base_name=p+1;
+    return base_name;
+}
+
+static bool suffix(const char *path, bool tft) {
+    const char *dot=strrchr(path,'.');
+    return dot && !strcasecmp(dot+1,ext(tft));
+}
+
+static void filter_catalog(void) {
+    page=matches=selected=0;
+    discard=false;
+    for (int i=0;i<catalog_size;i++) {
+        const char *path=catalog[i].path;
+        if (!suffix(path,edition)) continue;
+        const char *p=path;
+        while (*p && strncasecmp(p,entry,strlen(entry))) p++;
+        if (*p) results[matches++]=i;
+    }
+}
+
 static void dialog(int action) {
     modal = action;
     entry[0] = 0;
     edition = doc.map.tft;
     discard = false;
     message("", false);
+    dropped[0]=0;
     if (action == OPEN) list_files();
+    if (action == IMPORT) {
+        catalog_size=terrain_catalog(data,catalog,1024);
+        filter_catalog();
+    }
     if (action != NONE && action != QUIT) SDL_StartTextInput();
     else SDL_StopTextInput();
 }
@@ -116,8 +161,88 @@ static void reset_view(void) {
     pan_x = pan_y = 0;
 }
 
+static void set_terrain(terrain_t *next, bool owned) {
+    terrain_free(terrain);
+    terrain=next;
+    selected_tile=tile_page=0;
+    overlay=false;
+    if (terrain) {
+        memset(&doc,0,sizeof(doc));
+        doc.map.tft=terrain->tft;
+        exists=owned;
+    }
+    if (renderer) load_tiles(terrain,data);
+    reset_view();
+}
+
+static bool open_saved(const char *stem, bool tft) {
+    map_t selected_map;
+    if (load_map(data,stem,tft,&selected_map,status)) {
+        set_terrain(NULL,false);
+        memset(&doc,0,sizeof(doc));
+        saved=doc.map=selected_map;
+        exists=true;
+        return true;
+    }
+    char path[1200];
+    snprintf(path,sizeof(path),"%s/Maps/Editor/%s.%s",data,stem,ext(tft));
+    terrain_t *next=terrain_open(path,NULL,tft,status);
+    if (!next) return false;
+    if (!next->project) {
+        terrain_free(next);
+        message("Drop that file into the editor to import a copy.",true);
+        return false;
+    }
+    set_terrain(next,true);
+    return true;
+}
+
+/* Loading an external file always starts a new project, including a second
+ * import of a previously edited copy. Never use the original path as output. */
+static bool import_map(const char *path, const char *pack, const char *stem) {
+    bool tft=suffix(path,true);
+    if (!tft && !suffix(path,false)) {
+        message("Choose a .w3m or .w3x file.",true);
+        return false;
+    }
+    char archive[1200];
+    if (pack) snprintf(archive,sizeof(archive),"%s/%s",data,pack);
+    terrain_t *next=terrain_open(pack ? archive : path,pack ? path : NULL,tft,status);
+    if (!next) { alert=true; return false; }
+    set_terrain(next,false);
+    if (stem) strcpy(name,stem);
+    else {
+        char root[20]={0}, relative[96];
+        int j=0;
+        const char *dot=strrchr(path,'.');
+        for (const char *p=filename(path);p<dot && j<19;p++)
+            if (isalnum((unsigned char)*p)) root[j++]=*p;
+        if (!j) strcpy(root,"Map");
+        snprintf(name,sizeof(name),"%sEdit",root);
+        for (int i=2;i<=9999;i++) {
+            snprintf(relative,sizeof(relative),"Maps/Editor/%s.%s",name,ext(tft));
+            if (!available(relative)) break;
+            snprintf(name,sizeof(name),"%sEdit%d",root,i);
+        }
+    }
+    return true;
+}
+
 static void accept(void) {
     if (modal == QUIT) { quit = true; return; }
+    if (modal==IMPORT) {
+        if (!*dropped && !matches) { message("Choose a map first.",true); return; }
+        if (changed() && !discard) {
+            discard=true;
+            message("Confirm again to discard unsaved changes.",true);
+            return;
+        }
+        const catalog_item_t *item=&catalog[results[selected]];
+        if (!import_map(*dropped ? dropped : item->path,*dropped ? NULL : item->pack,NULL)) return;
+        dialog(NONE);
+        message("Working on a copy. Save or press F5 to play.",false);
+        return;
+    }
     if (!valid_name(entry)) {
         message("Use 1 to 31 letters, digits, underscores or hyphens.", true);
         return;
@@ -128,19 +253,17 @@ static void accept(void) {
         SDL_StopTextInput();
         return;
     }
-    if (dirty() && !discard) {
+    if (changed() && !discard) {
         discard = true;
         message("Unsaved changes. Confirm again to discard them.", true);
         return;
     }
     if (modal == OPEN) {
-        map_t selected;
-        if (!load_map(data, entry, edition, &selected, status)) { alert = true; return; }
-        memset(&doc, 0, sizeof(doc));
-        saved = doc.map = selected;
-        exists = true;
+        if (!open_saved(entry,edition)) { alert=true; return; }
     } else {
+        set_terrain(NULL,false);
         new_map(&doc, edition, false);
+        saved=doc.map;
         exists = false;
     }
     strcpy(name, entry);
@@ -148,18 +271,34 @@ static void accept(void) {
     dialog(NONE);
 }
 
+static void finish_stroke(void) {
+    if (terrain) terrain_end(terrain);
+    else end_stroke(&doc);
+}
+
 static void action(int id) {
-    end_stroke(&doc);
+    finish_stroke();
     drag = 0;
-    if (id >= FILE_ROW) { strcpy(entry, files[id-FILE_ROW]); discard = false; return; }
+    if (id >= FILE_ROW) {
+        if (modal==IMPORT && page+id-FILE_ROW<matches) selected=page+id-FILE_ROW;
+        else if (modal==OPEN && id-FILE_ROW<6) strcpy(entry,files[id-FILE_ROW]);
+        discard=false;
+        return;
+    }
+    if (id >= TERRAIN_TOOL) {
+        selected_tile=id-TERRAIN_TOOL;
+        overlay=selected_tile>=T_BLOCK;
+        message("",false);
+        return;
+    }
     if (id >= TOOL) { brush = id - TOOL; message("", false); return; }
     switch (id) {
-        case QUIT: if (dirty()) dialog(QUIT); else quit = true; break;
-        case NEW: case OPEN: case SAVE_AS: dialog(id); break;
+        case QUIT: if (changed()) dialog(QUIT); else quit = true; break;
+        case IMPORT: case NEW: case OPEN: case SAVE_AS: dialog(id); break;
         case SAVE: save(name, exists); break;
         case TEST: run(false); break;
-        case UNDO: if (undo(&doc)) message("Undone.", false); break;
-        case REDO: if (redo(&doc)) message("Redone.", false); break;
+        case UNDO: if (terrain ? terrain_undo(terrain) : undo(&doc)) message("Undone.", false); break;
+        case REDO: if (terrain ? terrain_redo(terrain) : redo(&doc)) message("Redone.", false); break;
         case GRID: grid = !grid; break;
         case P1: case P2: doc.player = id-P1; break;
         case RACE: cycle_race(&doc); break;
@@ -168,10 +307,16 @@ static void action(int id) {
             edition = id == TFT;
             discard = false;
             if (modal == OPEN) list_files();
+            if (modal == IMPORT) filter_catalog();
             break;
         case ACCEPT: accept(); break;
         case CANCEL: dialog(NONE); break;
         case RESET_VIEW: reset_view(); break;
+        case BACK: if (page>0) { page-=9; selected=page; discard=false; } break;
+        case NEXT: if (page+9<matches) { page+=9; selected=page; discard=false; } break;
+        case PREV_TILE: if (tile_page) tile_page-=8; break;
+        case NEXT_TILE: if (tile_page+8<terrain->tiles) tile_page+=8; break;
+        case OVERLAY: overlay=!overlay; break;
     }
 }
 
@@ -179,12 +324,31 @@ static bool inside(SDL_Rect r) {
     return mx >= r.x && my >= r.y && mx < r.x+r.w && my < r.y+r.h;
 }
 
+static SDL_Rect terrain_area(void) {
+    int longest=SDL_max(terrain->width,terrain->height);
+    int span=CANVAS*zoom/15;
+    int w=SDL_max(1,terrain->width*span/longest),h=SDL_max(1,terrain->height*span/longest);
+    return (SDL_Rect){LEFT+SDL_max(0,(CANVAS-w)/2)-pan_x, TOP+SDL_max(0,(CANVAS-h)/2)-pan_y,w,h};
+}
+
 static int cell_at_mouse(void) {
     if (!inside(canvas)) return -1;
+    if (terrain) {
+        SDL_Rect area=terrain_area();
+        if (!inside(area)) return -1;
+        int x=((mx-area.x+1)*terrain->width-1)/area.w;
+        int y=terrain->height-1-((my-area.y+1)*terrain->height-1)/area.h;
+        return y*terrain->width+x;
+    }
     return (SIDE-1-(my-TOP+pan_y)/zoom)*SIDE + (mx-LEFT+pan_x)/zoom;
 }
 
 static SDL_Rect cell_rect(int cell) {
+    if (terrain) {
+        SDL_Rect r=terrain_area();
+        int w=terrain->width,h=terrain->height,x=cell%w,y=h-1-cell/w;
+        return (SDL_Rect){r.x+x*r.w/w,r.y+y*r.h/h,(x+1)*r.w/w-x*r.w/w,(y+1)*r.h/h-y*r.h/h};
+    }
     return (SDL_Rect){LEFT+cell%SIDE*zoom-pan_x, TOP+(SIDE-1-cell/SIDE)*zoom-pan_y, zoom, zoom};
 }
 
@@ -193,10 +357,18 @@ static int radius(int tool) {
 }
 
 static void stamp(int x, int y, int tool, bool preview) {
-    int r = radius(tool);
+    int r = terrain ? diameter/2 : radius(tool);
     for (int dy = -r; dy <= r; dy++) {
         for (int dx = -r; dx <= r; dx++) {
-            if (dx*dx + dy*dy > r*r+r || x+dx < BORDER || x+dx >= SIDE-BORDER ||
+            if (dx*dx + dy*dy > r*r+r) continue;
+            if (terrain) {
+                int xx=x+dx,yy=y+dy;
+                if (xx<0 || yy<0 || xx>=terrain->width || yy>=terrain->height) continue;
+                if (preview) outline(cell_rect(yy*terrain->width+xx),GOLD);
+                else terrain_paint(terrain,xx,yy,tool);
+                continue;
+            }
+            if (x+dx < BORDER || x+dx >= SIDE-BORDER ||
                 y+dy < BORDER || y+dy >= SIDE-BORDER) continue;
             int c = (y+dy)*SIDE+x+dx;
             if (preview) outline(cell_rect(c), GOLD);
@@ -209,12 +381,24 @@ static void stroke(void) {
     int c = cell_at_mouse();
     if (c < 0) { last = -1; return; }
     int tool = drag == SDL_BUTTON_RIGHT ? BRUSH_ERASE : brush;
+    int width=terrain ? terrain->width : SIDE;
+    if (terrain) {
+        if (drag==SDL_BUTTON_RIGHT) {
+            int tile=terrain_vertex(terrain,c%width,c/width)[4]&15;
+            if (tile>=terrain->tiles) return;
+            selected_tile=tile;
+            tile_page=selected_tile/8*8;
+            overlay=false;
+            return;
+        }
+        tool=selected_tile;
+    }
     if (last < 0) last = c;
-    int x = last%SIDE, y = last/SIDE;
-    int dx = c%SIDE-x, dy = c/SIDE-y;
+    int x = last%width, y = last/width;
+    int dx = c%width-x, dy = c/width-y;
     int steps = SDL_max(abs(dx), abs(dy));
-    if (!steps || (tool >= BRUSH_START && tool != BRUSH_TREE && tool != BRUSH_ERASE))
-        stamp(c%SIDE, c/SIDE, tool, false);
+    if (!steps || (!terrain && tool >= BRUSH_START && tool != BRUSH_TREE && tool != BRUSH_ERASE))
+        stamp(c%width, c/width, tool, false);
     else
         for (int i = 1; i <= steps; i++) stamp(x+dx*i/steps, y+dy*i/steps, tool, false);
     last = c;
@@ -272,10 +456,13 @@ static void button(int id, int x, int y, int w, int h, const char *text, bool ac
     fill(r, gold ? (hover ? 0xffde94 : GOLD) : active ? 0x3c392b : hover ? 0x34464f : 0x222f37);
     outline(r, gold || active ? GOLD : hover ? MUTED : LINE);
     int offset = 13;
-    if (id >= TOOL && id < FILE_ROW) {
+    if (id >= TOOL && id < TERRAIN_TOOL) {
         int size = h-12;
         picture((SDL_Rect){x+6,y+6,size,size}, id-TOOL, doc.map.race[doc.player], 0);
         offset = size+14;
+    } else if (id>=TERRAIN_TOOL && id<TERRAIN_TOOL+TILES) {
+        tile_picture((SDL_Rect){x+5,y+5,h-10,h-10},id-TERRAIN_TOOL,0);
+        offset=h+4;
     } else if (id == P1 || id == P2) {
         fill((SDL_Rect){x+10,y+10,5,h-20},id == P1 ? RED : BLUE);
         offset = 24;
@@ -287,6 +474,38 @@ static void prompt(void) {
     SDL_SetRenderDrawColor(renderer, 5, 10, 15, 193);
     SDL_RenderFillRect(renderer,NULL);
     button_count = 0;
+    if (modal==IMPORT) {
+        fill((SDL_Rect){222,86,740,672},PANEL);
+        outline((SDL_Rect){222,86,740,672},LINE);
+        label(250,110,TITLE,TEXT,"Import a map");
+        label(250,153,BODY,MUTED,"Save a new copy in Maps/Editor. The original stays unchanged.");
+        if (*dropped) {
+            label(250,226,BOLD,GOLD,"Dropped file");
+            char line[80];
+            snprintf(line,sizeof(line),"%.65s",filename(dropped));
+            label(250,266,TITLE,TEXT,line);
+        } else {
+            button(ROC,250,194,335,40,"Reign of Chaos",!edition);
+            button(TFT,599,194,335,40,"The Frozen Throne",edition);
+            fill((SDL_Rect){250,250,684,42},INK);
+            label(263,261,BODY,*entry?TEXT:MUTED,*entry ? entry : "Type a name to search installed maps");
+            for (int i=0;i<9 && page+i<matches;i++) {
+                char row[96];
+                const char *path=catalog[results[page+i]].path;
+                snprintf(row,sizeof(row),"%.64s",path+5);
+                button(FILE_ROW+i,250,307+34*i,684,32,row,selected==page+i);
+            }
+            button(BACK,250,624,105,37,"Previous",false);
+            button(NEXT,829,624,105,37,"Next",false);
+            char count[64];
+            snprintf(count,sizeof(count),"%d - %d   /   %d maps",matches?page+1:0,SDL_min(page+9,matches),matches);
+            label(500,632,BODY,MUTED,count);
+        }
+        label(250,671,BODY,alert?RED:MUTED,*status ? status : "You can also drop a loose .w3m or .w3x file into the window.");
+        button(CANCEL,250,702,160,38,"Cancel   Esc",false);
+        button(ACCEPT,704,702,230,38,discard ? "Discard and import" : "Import a copy",false);
+        return;
+    }
     int x = 312, y = modal == OPEN ? 154 : 244;
     int bottom = y+(modal == OPEN ? 498 : 304);
     SDL_Rect panel = {x,y,560,bottom-y};
@@ -314,6 +533,79 @@ static void prompt(void) {
            discard ? "Discard and continue" : modal == OPEN ? "Open map" : modal == NEW ? "Create map" : "Save a copy",false);
 }
 
+static void draw_terrain(void) {
+    int x=780, c=cell_at_mouse();
+    char info[120];
+    SDL_Rect area=terrain_area();
+    SDL_RenderSetClipRect(renderer,&canvas);
+    fill(canvas,0x131e24);
+    terrain_picture(terrain,area,canvas,overlay,grid);
+    outline(area,0x857451);
+    if (c>=0 && !modal) stamp(c%terrain->width,c/terrain->width,selected_tile,true);
+    SDL_RenderSetClipRect(renderer,NULL);
+    outline(canvas,LINE);
+    if (area.y>TOP+45) {
+        label(LEFT+16,area.y-42,BOLD,TEXT,doc.map.tft ? "The Frozen Throne" : "Reign of Chaos");
+        snprintf(info,sizeof(info),"%d x %d tiles",terrain->width,terrain->height);
+        label(LEFT+CANVAS-155,area.y-42,BODY,MUTED,info);
+    }
+    if (area.y+area.h<TOP+CANVAS-54) {
+        int y=area.y+area.h+22;
+        const char *names[]={"Player start","Gold mine","Units at zoom"};
+        int colors[]={0x87dcff,GOLD,TEXT};
+        for (int i=0;i<(overlay ? 2:3);i++) {
+            int left=LEFT+18+i*190;
+            fill((SDL_Rect){left,y+5,10,10},overlay ? (i ? 0xf7ba38 : 0xdc3c32) : colors[i]);
+            label(left+20,y,BODY,MUTED,overlay ? (i ? "No construction":"Blocked") : names[i]);
+        }
+    }
+    fill((SDL_Rect){762,TOP,398,CANVAS},PANEL);
+    label(x,98,TITLE,TEXT,"Terrain");
+    label(x+156,104,BODY,MUTED,"Size");
+    for (int i=0;i<3;i++)
+        button(SMALL+i,x+207+i*54,94,47,38,i==0 ? "1":i==1 ? "3":"5",diameter==i*2+1);
+    for (int i=0;i<8 && i+tile_page<terrain->tiles;i++) {
+        int index=i+tile_page;
+        snprintf(info,sizeof(info),"%.14s",tile_name(index));
+        button(TERRAIN_TOOL+index,x+i%2*184,148+i/2*49,178,42,info,selected_tile==index);
+    }
+    if (terrain->tiles>8) {
+        button(PREV_TILE,x,346,112,32,"Previous",false);
+        button(NEXT_TILE,x+274,346,88,32,"Next",false);
+        label(x+161,352,BODY,MUTED,tile_page ? "2 / 2" : "1 / 2");
+    }
+    label(x,390,TITLE,TEXT,"Elevation");
+    button(TERRAIN_TOOL+T_RAISE,x,430,178,42,"Raise",selected_tile==T_RAISE);
+    button(TERRAIN_TOOL+T_LOWER,x+184,430,178,42,"Lower",selected_tile==T_LOWER);
+    label(x,493,TITLE,TEXT,"Pathing");
+    button(OVERLAY,x+214,487,148,38,overlay ? "Hide overlay" : "Show overlay",overlay);
+    const char *tool[]={"Block movement","Allow movement","Block building","Allow building"};
+    for (int i=0;i<4;i++)
+        button(TERRAIN_TOOL+T_BLOCK+i,x+i%2*184,542+i/2*49,178,42,tool[i],selected_tile==T_BLOCK+i);
+    if (overlay) {
+        fill((SDL_Rect){x,659,11,11},RED);
+        label(x+20,654,BODY,MUTED,"Blocked");
+        fill((SDL_Rect){x+184,659,11,11},GOLD);
+        label(x+204,654,BODY,MUTED,"No building");
+    } else {
+        snprintf(info,sizeof(info),"%d map files   /   %d x %d tiles",terrain->members,terrain->width,terrain->height);
+        label(x,654,BODY,MUTED,info);
+    }
+    fill((SDL_Rect){x,702,362,1},LINE);
+    button(UNDO,x,719,80,37,"Undo",false);
+    button(REDO,x+87,719,77,37,"Redo",false);
+    button(GRID,x+171,719,71,37,"Grid",grid);
+    button(RESET_VIEW,x+249,719,113,37,"Fit map",false);
+    label(x,766,BODY,MUTED,doc.map.tft ? "The Frozen Throne" : "Reign of Chaos");
+    snprintf(info,sizeof(info),"%d%%",zoom*100/15);
+    label(x+285,766,BODY,MUTED,info);
+    if (c>=0) snprintf(info,sizeof(info),"X %d   Y %d",c%terrain->width,c/terrain->width);
+    else strcpy(info,"Map copy");
+    label(24,811,BOLD,GOLD,info);
+    label(168,811,BODY,alert ? RED : TEXT,*status ? status :
+          "Left drag to paint      Right click to pick a tile      Wheel to zoom      Middle drag to pan");
+}
+
 static void draw(void) {
     button_count = 0;
     char buf[128];
@@ -321,12 +613,20 @@ static void draw(void) {
     fill((SDL_Rect){0,0,WIDTH,62},PANEL);
     label(24,15,TITLE,GOLD,"World Editor");
     snprintf(buf,sizeof(buf),"%s.%s%s",name,ext(doc.map.tft),dirty() ? " *" : "");
-    label(211,20,BOLD,TEXT,buf);
+    SDL_RenderSetClipRect(renderer,&(SDL_Rect){185,5,310,48});
+    label(185,20,BOLD,TEXT,buf);
+    SDL_RenderSetClipRect(renderer,NULL);
+    button(IMPORT,502,11,103,40,"Import",false);
     button(NEW,613,11,76,40,"New",false);
     button(OPEN,697,11,80,40,"Open",false);
     button(SAVE,785,11,76,40,"Save",false);
     button(SAVE_AS,869,11,96,40,"Save As",false);
     button(TEST,979,11,181,40,"Test Map       F5",false);
+    if (terrain) {
+        draw_terrain();
+        if (modal) prompt();
+        return;
+    }
     draw_map();
     int x = 780;
     fill((SDL_Rect){762,TOP,398,CANVAS},PANEL);
@@ -371,7 +671,18 @@ static void key(SDL_KeyboardEvent e) {
     if (modal) {
         if (k == SDLK_ESCAPE) action(CANCEL);
         else if (k == SDLK_RETURN && !e.repeat) action(ACCEPT);
-        else if (k == SDLK_BACKSPACE && *entry) { entry[strlen(entry)-1]=0; discard=false; }
+        else if (k == SDLK_BACKSPACE && *entry) {
+            entry[strlen(entry)-1]=0; discard=false;
+            if (modal==IMPORT) filter_catalog();
+        } else if (modal==IMPORT && !*dropped) {
+            if (k==SDLK_PAGEUP) action(BACK);
+            if (k==SDLK_PAGEDOWN) action(NEXT);
+            if (k==SDLK_UP || k==SDLK_DOWN) {
+                if (matches) selected=clamp(selected+(k==SDLK_UP ? -1:1),matches-1);
+                page=selected/9*9;
+                discard=false;
+            }
+        }
         return;
     }
     if (e.keysym.mod & (KMOD_CTRL|KMOD_GUI)) {
@@ -380,12 +691,21 @@ static void key(SDL_KeyboardEvent e) {
         if (k == SDLK_s) action(e.keysym.mod & KMOD_SHIFT ? SAVE_AS : SAVE);
         if (k == SDLK_n) action(NEW);
         if (k == SDLK_o) action(OPEN);
+        if (k == SDLK_i) action(IMPORT);
     } else if (k == SDLK_F5 && !e.repeat) action(TEST);
     else if (k == SDLK_g) action(GRID);
     else if (k == SDLK_HOME) action(RESET_VIEW);
 }
 
 static void event(SDL_Event e) {
+    if (e.type==SDL_DROPFILE) {
+        if (e.drop.file && strlen(e.drop.file)<sizeof(dropped)) {
+            action(IMPORT);
+            strcpy(dropped,e.drop.file);
+            SDL_StopTextInput();
+        } else message("Map path is too long.",true);
+        SDL_free(e.drop.file);
+    }
     if (e.type == SDL_QUIT) action(QUIT);
     if (e.type == SDL_KEYDOWN) key(e.key);
     if (e.type == SDL_TEXTINPUT && modal && modal != QUIT) {
@@ -396,6 +716,7 @@ static void event(SDL_Event e) {
             entry[n] = 0;
         }
         discard = false;
+        if (modal==IMPORT) filter_catalog();
         message("",false);
     }
     if (e.type == SDL_MOUSEBUTTONDOWN) {
@@ -411,18 +732,28 @@ static void event(SDL_Event e) {
         }
     }
     if (e.type == SDL_MOUSEBUTTONUP || (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)) {
-        end_stroke(&doc);
+        finish_stroke();
         drag = 0;
     }
     if (e.type == SDL_MOUSEMOTION) {
         if (drag == SDL_BUTTON_MIDDLE) {
-            pan_x = clamp(pan_x+mx-e.motion.x,zoom*SIDE-CANVAS);
-            pan_y = clamp(pan_y+my-e.motion.y,zoom*SIDE-CANVAS);
+            SDL_Rect r=terrain ? terrain_area() : (SDL_Rect){0,0,zoom*SIDE,zoom*SIDE};
+            pan_x=clamp(pan_x+mx-e.motion.x,SDL_max(0,r.w-CANVAS));
+            pan_y=clamp(pan_y+my-e.motion.y,SDL_max(0,r.h-CANVAS));
         }
         mx = e.motion.x; my = e.motion.y;
         if (drag && drag != SDL_BUTTON_MIDDLE) stroke();
     }
+    if (e.type==SDL_MOUSEWHEEL && modal==IMPORT && !*dropped) action(e.wheel.y>0 ? BACK:NEXT);
     if (e.type == SDL_MOUSEWHEEL && !modal && inside(canvas)) {
+        if (terrain) {
+            SDL_Rect old=terrain_area();
+            zoom=15+clamp(zoom-15+5*e.wheel.y,225);
+            SDL_Rect next=terrain_area();
+            pan_x=clamp((mx-old.x)*next.w/old.w-mx+LEFT,SDL_max(0,next.w-CANVAS));
+            pan_y=clamp((my-old.y)*next.h/old.h-my+TOP,SDL_max(0,next.h-CANVAS));
+            return;
+        }
         int next = 15+clamp(zoom-15+5*e.wheel.y,45);
         pan_x = clamp((pan_x+mx-LEFT)*next/zoom-mx+LEFT,next*SIDE-CANVAS);
         pan_y = clamp((pan_y+my-TOP)*next/zoom-my+TOP,next*SIDE-CANVAS);
@@ -441,39 +772,49 @@ static bool capture(const char *path) {
 
 int main(int argc, char **argv) {
     bool tft = false, smoke = false, example = false;
-    const char *output = NULL, *stem = "AlderFord";
+    const char *output=NULL, *stem=NULL, *source=NULL;
     data = "data/Warcraft III";
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-data") && i+1 < argc) data = argv[++i];
         else if (!strcmp(argv[i], "-map") && i+1 < argc) stem = argv[++i];
+        else if (!strcmp(argv[i], "-import") && i+1 < argc) source=argv[++i];
         else if (!strcmp(argv[i], "-tft")) tft = true;
         else if (!strcmp(argv[i], "-roc")) tft = false;
         else if (!strcmp(argv[i], "--example")) example = true;
         else if (!strcmp(argv[i], "--smoke")) smoke = true;
         else if (!strcmp(argv[i], "--capture") && i+1 < argc) output = argv[++i];
         else {
-            fprintf(stderr,"worldeditor -data DIR [-roc|-tft] [-map NAME] [--example|--smoke|--capture FILE.bmp]\n");
+            fprintf(stderr,"worldeditor -data DIR [-roc|-tft] [-map NAME] [-import PATH] [--example|--smoke|--capture FILE.bmp]\n");
             return 2;
         }
     }
-    if (!valid_name(stem) || !*data || strlen(data) > 900) return 2;
-    strcpy(name,stem);
-    base = SDL_GetBasePath();
+    if ((stem && !valid_name(stem)) || !*data || strlen(data) > 900) return 2;
+    base=SDL_GetBasePath();
     if (!base) return 1;
-    struct stat st;
     char path[1152];
-    snprintf(path,sizeof(path),"%s/Maps/Editor/%s.%s",data,name,ext(tft));
-    if (!stat(path,&st)) {
-        if (load_map(data,name,tft,&doc.map,status)) {
-            exists = true;
-            saved = doc.map;
-        } else {
-            fprintf(stderr,"%s\n",status);
-            if (example || smoke || output) return 1;
-            new_map(&doc,tft,true);
-            message("Existing file is protected. Use Open or Save As.",true);
+    if (source) {
+        const char *pack=NULL;
+        struct stat st;
+        if (stat(source,&st)) {
+            catalog_size=terrain_catalog(data,catalog,1024);
+            for (int i=0;i<catalog_size;i++)
+                if (!strcasecmp(source,catalog[i].path)) pack=catalog[i].pack;
         }
-    } else new_map(&doc,tft,true);
+        if (!import_map(source,pack,stem)) { fprintf(stderr,"%s\n",status); return 1; }
+    } else {
+        strcpy(name,stem ? stem : "AlderFord");
+        snprintf(path,sizeof(path),"Maps/Editor/%s.%s",name,ext(tft));
+        if (available(path)) {
+            if (!open_saved(name,tft)) {
+                fprintf(stderr,"%s\n",status);
+                if (example || smoke || output) return 1;
+                new_map(&doc,tft,true);
+                message("Existing file is protected. Use Open or Save As.",true);
+            }
+        } else new_map(&doc,tft,true);
+        saved=doc.map;
+    }
+    snprintf(path,sizeof(path),"%s/Maps/Editor/%s.%s",data,name,ext(doc.map.tft));
     if (example || smoke) {
         if (smoke ? !run(true) : !exists && !save(name,false)) {
             fprintf(stderr,"%s\n",status);
@@ -484,6 +825,8 @@ int main(int argc, char **argv) {
             do { SDL_Delay(50); result = poll_game(); } while (result == 1);
             if (result != 2) return 1;
         }
+        terrain_free(terrain);
+        SDL_free((void *)base);
         puts(path);
         return 0;
     }
@@ -497,22 +840,34 @@ int main(int argc, char **argv) {
         fprintf(stderr,"Could not initialize editor window or fonts: %s\n",SDL_GetError());
         return 1;
     }
+    load_tiles(terrain,data);
     SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
     SDL_StopTextInput();
     int result = 0;
+    bool redraw=true;
     while (!quit) {
-        draw();
+        if (redraw) draw();
         if (output) {
             if (!capture(output)) { fprintf(stderr,"%s\n",SDL_GetError()); result = 1; }
             break;
         }
-        SDL_RenderPresent(renderer);
+        if (redraw) SDL_RenderPresent(renderer);
         SDL_Event e;
-        if (SDL_WaitEventTimeout(&e,100)) event(e);
+        redraw=SDL_WaitEventTimeout(&e,100)!=0;
+        if (redraw) {
+            event(e);
+            /* Drain consecutive motion samples before rendering large maps.
+             * A button or keyboard event may change the active set of controls. */
+            while (e.type==SDL_MOUSEMOTION && SDL_PeepEvents(&e,1,SDL_PEEKEVENT,
+                   SDL_FIRSTEVENT,SDL_LASTEVENT)==1 && e.type==SDL_MOUSEMOTION && SDL_PollEvent(&e))
+                event(e);
+        }
         int state = poll_game();
+        if (state<0 || state==2) redraw=true;
         if (state == 2) message("Test match closed.",false);
         if (state < 0) message("Test match failed. Check the game log.",true);
     }
+    terrain_free(terrain);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
     SDL_free((void *)base);

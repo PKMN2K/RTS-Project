@@ -174,3 +174,161 @@ void picture(SDL_Rect box, int brush, int race, int variation) {
         }
     }
 }
+
+/* Terrain.slk maps local four-character tile IDs to tileset-specific atlases. */
+typedef struct {
+    char folder[128], file[64], name[64];
+    SDL_Texture *atlas;
+    int cell;
+    bool extended;
+} palette_t;
+static palette_t palette[TILES];
+
+static void read_tiles(const terrain_t *m, handle_t arc) {
+    handle_t file;
+    if (!SFileOpenFileEx(arc,"TerrainArt/Terrain.slk",0,&file)) return;
+    uint32_t size=SFileGetFileSize(file,NULL), got;
+    char *buf=size<2*1024*1024 ? malloc(size+1) : NULL;
+    if (buf && SFileReadFile(file,buf,size,&got,NULL) && got==size) {
+        buf[size]=0;
+        palette_t *tile=NULL;
+        for (char *line=strtok(buf,"\r\n");line;line=strtok(NULL,"\r\n")) {
+            if (strncmp(line,"C;X",3)) continue;
+            int column=atoi(line+3);
+            if (column==1) tile=NULL;
+            char *k=strstr(line,";K\"");
+            if (!k) continue;
+            k+=3;
+            char *end=strchr(k,'"');
+            if (!end) continue;
+            *end=0;
+            if (column==1) {
+                for (int i=0;i<m->tiles;i++)
+                    if (!strcmp(k,m->id[i])) tile=&palette[i];
+            } else if (tile && column==3 && strlen(k)<sizeof(tile->folder)-2) {
+                snprintf(tile->folder,sizeof(tile->folder),"%s/",k);
+            } else if (tile && column==4 && strlen(k)<sizeof(tile->file)) {
+                strcpy(tile->file,k);
+            } else if (tile && column==5 && strlen(k)<sizeof(tile->name)) {
+                strcpy(tile->name,k);
+            }
+        }
+    }
+    free(buf);
+    SFileCloseFile(file);
+}
+
+void load_tiles(const terrain_t *m, const char *data) {
+    for (int i=0;i<TILES;i++) if (palette[i].atlas) SDL_DestroyTexture(palette[i].atlas);
+    memset(palette,0,sizeof(palette));
+    if (!m) return;
+    for (int i=0;i<m->tiles;i++) strcpy(palette[i].name,m->id[i]);
+    const char *packs[]={"War3.mpq","War3x.mpq","War3Patch.mpq"};
+    for (int j=0;j<3;j++) {
+        char path[1200];
+        handle_t arc;
+        if (!m->tft && j==1) continue;
+        snprintf(path,sizeof(path),"%s/%s",data,packs[j]);
+        if (!SFileOpenArchive(path,0,0,&arc)) continue;
+        read_tiles(m,arc);
+        for (int i=0;i<m->tiles;i++) {
+            palette_t *t=&palette[i];
+            if (!*t->file) continue;
+            SDL_Texture *tex=blp(arc,t->folder,t->file);
+            if (!tex) continue;
+            if (t->atlas) SDL_DestroyTexture(t->atlas);
+            t->atlas=tex;
+            int w,h;
+            SDL_QueryTexture(tex,NULL,NULL,&w,&h);
+            t->cell=h/4;
+            t->extended=w>h;
+        }
+        SFileCloseArchive(arc);
+    }
+}
+
+const char *tile_name(int index) {
+    return palette[index].name;
+}
+
+void tile_picture(SDL_Rect box, int index, int variation) {
+    const palette_t *t=&palette[index];
+    if (!t->atlas || !t->cell) {
+        static const int fallback[]={0x936f50,0x806149,0x858342,0x787872,0x427339,0x345638};
+        fill(box,fallback[index%6]);
+        return;
+    }
+    int cell=t->extended && variation<16 ? variation : 0;
+    int x=cell%4+(t->extended && variation<16 ? 4 : 0);
+    SDL_Rect src={x*t->cell,cell/4*t->cell,t->cell,t->cell};
+    SDL_RenderCopy(screen,t->atlas,&src,&box);
+}
+
+static int elevation(const uint8_t *v) {
+    return v[0]+v[1]*256+((v[6]&15)-2)*512;
+}
+
+static void tint(SDL_Rect box, int rgb, int alpha) {
+    SDL_SetRenderDrawColor(screen,rgb>>16,rgb>>8,rgb,alpha);
+    SDL_RenderFillRect(screen,&box);
+}
+
+static SDL_Rect location(SDL_Rect area, int x, int y, const terrain_t *m) {
+    int left=x*area.w/m->width, top=(m->height-1-y)*area.h/m->height;
+    return (SDL_Rect){area.x+left,area.y+top,(x+1)*area.w/m->width-left,
+                      (m->height-y)*area.h/m->height-top};
+}
+
+void terrain_picture(const terrain_t *m, SDL_Rect area, SDL_Rect clip, bool pathing, bool grid) {
+    int x0=SDL_max(0,(clip.x-area.x)*m->width/area.w-1);
+    int x1=SDL_min(m->width,(clip.x+clip.w-area.x)*m->width/area.w+2);
+    int y0=SDL_max(0,m->height-(clip.y+clip.h-area.y)*m->height/area.h-2);
+    int y1=SDL_min(m->height,m->height-(clip.y-area.y)*m->height/area.h+1);
+    for (int y=y0;y<y1;y++) for (int x=x0;x<x1;x++) {
+        SDL_Rect r=location(area,x,y,m);
+        const uint8_t *v=terrain_vertex(m,x,y);
+        int h=elevation(v);
+        int slope=elevation(terrain_vertex(m,x,y+1))-elevation(v+7);
+        int depth=v[2]+(v[3]&63)*256-h-358;
+        tile_picture(r,v[4]&15,v[5]&31);
+        if ((v[4]&64) && depth>0)
+            tint(r,depth>190 ? 0x184473 : 0x308399,SDL_min(238,100+depth));
+        if (slope) tint(r,slope>0 ? 0x0c0e0e : 0xffedca,SDL_min(138,abs(slope)/3));
+        if ((v[3]&64) || (v[4]&128)) tint(r,0x0b161e,125);
+        if (m->markers[y*m->width+x]==MARK_TREE) {
+            if (r.w<7) tint(r,0x103423,174);
+            else picture(r,BRUSH_TREE,0,(x*7+y*13)%17);
+        }
+        if (pathing) {
+            for (int j=0;j<4;j++) for (int i=0;i<4;i++) {
+                int flags=m->path[(4*y+j)*4*m->width+4*x+i];
+                if (!(flags&10)) continue;
+                int a=i*r.w/4,b=(3-j)*r.h/4;
+                SDL_Rect sub={r.x+a,r.y+b,(i+1)*r.w/4-a,(4-j)*r.h/4-b};
+                if (sub.w && sub.h) tint(sub,flags&2 ? 0xdc3c32 : 0xf7ba38,118);
+            }
+        }
+        if (grid && r.w>=7) {
+            SDL_SetRenderDrawColor(screen,7,13,16,87);
+            SDL_RenderDrawRect(screen,&r);
+        }
+    }
+    if (pathing) return;
+    for (int y=y0;y<y1;y++) for (int x=x0;x<x1;x++) {
+        int mark=m->markers[y*m->width+x];
+        if (mark<MARK_MINE) continue;
+        SDL_Rect r=location(area,x,y,m);
+        int cx=r.x+r.w/2,cy=r.y+r.h/2;
+        if (mark==MARK_UNIT) {
+            if (r.w>6) {
+                disk(cx,cy,3,0x122029);
+                disk(cx,cy,2,0xfaede1);
+            }
+        } else {
+            int size=mark==MARK_START ? 10 : 6;
+            disk(cx,cy,size+2,0x101d21);
+            disk(cx,cy,size,mark==MARK_START ? 0x87dcff : 0xffce60);
+            disk(cx,cy,size-3,mark==MARK_START ? 0x2c7099 : 0x794723);
+        }
+    }
+}

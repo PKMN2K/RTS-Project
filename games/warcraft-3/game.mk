@@ -379,10 +379,10 @@ test-menu: $(BIN_DIR)/mdxtool$(EXE_EXT)
 
 # The editor writes playable maps directly. Only Test Map needs the game binary.
 WC3_EDITOR := $(BIN_DIR)/worldeditor$(EXE_EXT)
-WC3_EDITOR_CORE := $(WC3_DIR)/editor/document.c $(WC3_DIR)/editor/archive.c common/mpq.c vendor/blast/blast.c
-WC3_EDITOR_HEADERS := $(WC3_DIR)/editor/editor.h common/mpq.h
+WC3_EDITOR_CORE := $(WC3_DIR)/editor/document.c $(WC3_DIR)/editor/archive.c $(WC3_DIR)/editor/terrain.c common/mpq.c vendor/blast/blast.c
+WC3_EDITOR_HEADERS := $(WC3_DIR)/editor/editor.h $(WC3_DIR)/editor/terrain.h common/mpq.h
 WC3_EDITOR_TEST := $(BIN_DIR)/test_wc3_editor$(EXE_EXT)
-.PHONY: wc3-editor wc3-pair test-wc3-editor
+.PHONY: wc3-editor wc3-pair test-wc3-editor test-wc3-editor-archives
 wc3-pair: openwarcraft3 wc3-editor
 wc3-editor: $(WC3_EDITOR)
 	@mkdir -p $(BIN_DIR)/fonts
@@ -396,6 +396,10 @@ $(WC3_EDITOR_TEST): $(WC3_TEST_DIR)/test_editor.c $(WC3_EDITOR_CORE) $(WC3_EDITO
 
 test-wc3-editor: $(WC3_EDITOR_TEST)
 	@dir=$$(mktemp -d) && trap 'rm -rf "$$dir"' EXIT && $(WC3_EDITOR_TEST) "$$dir"
+
+# Opt in with an extracted installation. Never write a test map into the user's data.
+test-wc3-editor-archives: $(WC3_EDITOR_TEST)
+	@dir=$$(mktemp -d) && trap 'rm -rf "$$dir"' EXIT && $(WC3_EDITOR_TEST) "$$dir" "$(subst \,,$(WC3DATA))"
 
 # TODO: Re-enable test-browser in the default suite after a future PR validates it in CI.
 TEST_BROWSER_SUITE := # test-browser

@@ -1,9 +1,11 @@
 /* Exercise the authoring document and native archive round trip without a display. */
 #include "games/warcraft-3/editor/editor.h"
 #include "common/mpq.h"
+#include "games/warcraft-3/editor/terrain.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 /* Check the public game members independently of the editor document. */
 static void check_native(const char *dir, bool tft) {
@@ -35,7 +37,121 @@ static void check_native(const char *dir, bool tft) {
     SFileCloseArchive(arc);
 }
 
+/* A non-square map with an opaque imported file and authored pathing flags. */
+static void test_import(const char *dir, bool tft) {
+    char path[1024], err[ERROR_SIZE];
+    /* Turtle Rock lists 17 cliff types even though the vertex index is four bits. */
+    int cliff_count=tft ? 17 : 0;
+    int offset=29+cliff_count*4;
+    uint8_t land[45+17*4+7*17*9] = {0}, pathing[16+16*16*8] = {0};
+    memcpy(land, "W3E!", 4);
+    land[4]=11; land[8]='L'; land[13]=2;
+    memcpy(land+17, "LdrtLgrs", 8);
+    land[25]=cliff_count;
+    land[offset]=17; land[offset+4]=9;
+    for (int i=offset+16; i<offset+16+7*17*9; i+=7) {
+        land[i+1]=32; land[i+4]=0x20; land[i+5]=5; land[i+6]=2;
+    }
+    memcpy(pathing,"MP3W",4);
+    pathing[8]=64; pathing[12]=32;
+    memset(pathing+16, 0x84, sizeof(pathing)-16);
+    const char *suffix = tft ? "w3x" : "w3m";
+    snprintf(path,sizeof(path),"%s/test.%s",dir,suffix);
+    handle_t arc, file;
+    assert(SFileCreateArchive(path,0,16,&arc));
+    assert(SFileAddFileFromBuffer(arc,"war3map.w3e",land,offset+16+7*17*9));
+    assert(SFileAddFileFromBuffer(arc,"war3map.wpm",pathing,sizeof(pathing)));
+    assert(SFileAddFileFromBuffer(arc,"war3map.j","original",8));
+    assert(SFileAddFileFromBuffer(arc,"art/custom.blp","A\0B",3));
+    assert(SFileCloseArchive(arc));
+    terrain_t *m = terrain_open(path,NULL,tft,err);
+    assert(m && !m->project && m->width==16 && m->height==8 && m->tiles==2);
+    assert(!terrain_paint(m,-1,0,1) && !terrain_paint(m,16,1,1));
+    assert(terrain_paint(m,4,3,1) && terrain_paint(m,5,3,1));
+    terrain_end(m);
+    assert(terrain_undo(m) && terrain_vertex(m,4,3)[4]==0x20);
+    assert(terrain_redo(m) && terrain_vertex(m,5,3)[4]==0x21);
+    assert(terrain_paint(m,4,3,T_RAISE) && !terrain_paint(m,4,3,T_RAISE));
+    terrain_end(m);
+    assert(terrain_paint(m,4,3,T_BLOCK));
+    terrain_end(m);
+    assert(terrain_save(m,dir,"Imported",false,err) && !terrain_dirty(m));
+    assert(!terrain_save(m,dir,"Imported",false,err));
+    assert(terrain_undo(m) && terrain_dirty(m) && terrain_redo(m) && !terrain_dirty(m));
+    terrain_free(m);
+    snprintf(path,sizeof(path),"%s/Maps/Editor/Imported.%s",dir,suffix);
+    m=terrain_open(path,NULL,tft,err);
+    assert(m && m->project && !terrain_dirty(m));
+    assert(terrain_vertex(m,4,3)[4]==0x21 && terrain_vertex(m,4,3)[0]==32);
+    assert(terrain_vertex(m,4,3)[5]==5 && terrain_vertex(m,4,3)[6]==2);
+    assert(SFileOpenArchive(path,0,0,&arc));
+    uint32_t got;
+    char bytes[8];
+    assert(SFileOpenFileEx(arc,"war3map.wpm",0,&file));
+    assert(SFileReadFile(file,pathing,sizeof(pathing),&got,NULL) && got==sizeof(pathing));
+    SFileCloseFile(file);
+    for(int y=0;y<32;y++) for(int x=0;x<64;x++)
+        assert(pathing[16+y*64+x]==(x/4==4 && y/4==3 ? 0x86 : 0x84));
+    assert(SFileOpenFileEx(arc,"art/custom.blp",0,&file));
+    assert(SFileReadFile(file,bytes,3,&got,NULL) && got==3 && !memcmp(bytes,"A\0B",3));
+    SFileCloseFile(file);
+    assert(SFileOpenFileEx(arc,"war3map.j",0,&file));
+    assert(SFileReadFile(file,bytes,8,&got,NULL) && got==8 && !memcmp(bytes,"original",8));
+    SFileCloseFile(file);
+    SFileCloseArchive(arc);
+    assert(terrain_paint(m,4,3,T_ALLOW));
+    assert(terrain_save(m,dir,"Imported",true,err));
+    FILE *changed=fopen(path,"ab");
+    assert(changed && fputc(1,changed)==1);
+    fclose(changed);
+    assert(!terrain_save(m,dir,"Imported",true,err));
+    terrain_free(m);
+}
+
+/* Optional installed-data run. The caller provides an empty temporary directory.
+ * terrain_save compares every emitted member with its source or edited payload. */
+static int check_installation(const char *dir, const char *data) {
+    static catalog_item_t items[1024];
+    int count=terrain_catalog(data,items,1024), passed=0;
+    if (!count || count==1024) {
+        fprintf(stderr,"Missing or oversized map catalog in %s\n",data);
+        return 1;
+    }
+    for (int i=0;i<count;i++) {
+        const catalog_item_t *item=&items[i];
+        bool tft=!strcasecmp(strrchr(item->path,'.'),".w3x");
+        char file[1200], err[ERROR_SIZE];
+        snprintf(file,sizeof(file),"%s/%s",data,item->pack);
+        terrain_t *m=terrain_open(file,item->path,tft,err);
+        if (!m) {
+            fprintf(stderr,"%s: %s\n",item->path,err);
+            continue;
+        }
+        int x=m->width/2, y=m->height/2;
+        const uint8_t *v=terrain_vertex(m,x,y);
+        int before=v[0]+256*v[1];
+        int delta=before>65503 ? -32 : 32;
+        assert(terrain_paint(m,x,y,delta<0 ? T_LOWER : T_RAISE));
+        assert(v[0]+256*v[1]==before+delta);
+        if (terrain_save(m,dir,"TestCopy",false,err)) {
+            snprintf(file,sizeof(file),"%s/Maps/Editor/TestCopy.%s",dir,tft ? "w3x" : "w3m");
+            terrain_t *copy=terrain_open(file,NULL,tft,err);
+            if (copy && copy->project && m->members==copy->members &&
+                copy->width==m->width && copy->height==m->height &&
+                !memcmp(copy->vertices,m->vertices,(m->width+1)*(m->height+1)*7) &&
+                !memcmp(copy->path,m->path,m->width*m->height*16)) passed++;
+            else fprintf(stderr,"Round trip failed for %s. %s\n",item->path,err);
+            terrain_free(copy);
+            assert(!remove(file));
+        } else fprintf(stderr,"%s: %s\n",item->path,err);
+        terrain_free(m);
+    }
+    printf("Edited, verified and reopened %d of %d installed maps.\n",passed,count);
+    return passed==count ? 0 : 1;
+}
+
 int main(int argc, char **argv) {
+    if (argc==3) return check_installation(argv[1],argv[2]);
     char err[256];
     assert(argc == 2);
     for (int tft = 0; tft < 2; ++tft) {
@@ -71,6 +187,7 @@ int main(int argc, char **argv) {
         assert(!save_map(argv[1], "River", &doc.map, &loaded, err));
         assert(load_map(argv[1], "River", tft, &loaded, err) && loaded.race[0] == 3);
         check_native(argv[1], tft);
+        test_import(argv[1], tft);
         new_map(&doc, tft, false);
         doc.player = 1;
         int old = find_start(&doc.map, 1);
@@ -89,5 +206,5 @@ int main(int argc, char **argv) {
         assert(!save_map(argv[1], "River", &doc.map, &loaded, err));
         assert(load_map(argv[1], "River", tft, &loaded, err) && loaded.race[0] == 3);
     }
-    puts("Editor document, terrain, placements, history, connectivity and archive checks passed.");
+    puts("Editor document, terrain, placements, history, connectivity, native terrain and archive checks passed.");
 }

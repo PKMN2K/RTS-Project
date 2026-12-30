@@ -26,11 +26,36 @@ build/bin/openwarcraft3 -data "$data" -roc +map Maps/Editor/AlderFord.w3m
 build/bin/openwarcraft3 -data "$data" -tft +map Maps/Editor/AlderFord.w3x
 ```
 
-## Scope and disk contract
+## Import an existing map
+
+1. Click **Import** or press Ctrl+I. Pick the edition and type part of the map name, such as `bootybay` or `echoisles`. Page Up and Page Down move through results. Press Enter to import the selected map. You can also drag a loose .w3m or .w3x file into the window.
+2. Pick a texture from that map's own palette. Right click on the terrain to sample a tile. Paint with the left button. Raise and Lower change elevation once per vertex per stroke. Use the wheel to zoom in on a start and middle drag to pan.
+3. Use **Show overlay** to inspect pathing. Red marks blocked ground movement and amber marks blocked construction. The movement and building brushes set or clear those flags independently. Terrain texture painting leaves pathing unchanged.
+4. Save As gives the copy a name. Save or F5 accepts the proposed name and writes under Maps/Editor. Reopen that project with Ctrl+O and the matching edition. Imported files keep their original internal scenario titles. A test match runs the copied map's own script.
+
+The installed-map browser reads up to 1,024 unique maps under Maps in War3Patch.mpq, War3x.mpq and War3.mpq. The command line accepts an installed path with forward slashes or a loose file path. Use a fresh name for a new import.
+
+```sh
+build/bin/worldeditor -data "$data" -import 'Maps/(2)BootyBay.w3m' -map Harbor
+build/bin/worldeditor -data "$data" -import 'Maps/FrozenThrone/(2)EchoIsles.w3x' -map Islands
+build/bin/worldeditor -data "$data" -import "/path/to/map.w3x" -map IslandsCopy
+build/bin/worldeditor -data "$data" -tft -map Islands
+```
+
+### How terrain copies preserve the scenario
+
+- `editor/terrain.c` reads classic MPQ archives up to 96 MiB with an optional HM3W prefix. It requires a complete list of named scenario files. Incomplete lists, ambiguous names, unsupported archive versions and mismatched grids are rejected. Each individual member is limited to 96 MiB, the combined payload to 288 MiB and the block table to 4,096 entries.
+- W3E v11 records use seven bytes. The southwest vertex of the painted cell holds the four-bit ground index. The height tools change the little-endian elevation by 32 units per stroke. The original flags, variation, cliff levels and water fields survive. Maps can be rectangular up to 480 by 480 tiles. The 16 ground slots and the cliff list have separate limits. Turtle Rock uses 17 cliff entries and the game allows 256.
+- WPM v0 has four pathing cells per axis for each terrain tile. The editor modifies only bit 0x02 or 0x08 across that 4 by 4 region. Undo snapshots include each touched vertex and its pathing region once per drag, capped at 64 strokes or 32 MiB.
+- The overview resolves terrain art via TerrainArt/Terrain.slk. It approximates water, elevation and tree cover. Blue circles show player starts, gold circles show mines and small white points show units when zoomed in. Placement markers are a read-only preview of supported W3do v7/v8 records. Scripts may spawn or move objects during play.
+- The editor rebuilds the archive with fresh bookkeeping and a five-byte openrealm.terrain marker containing ORT1 and the edition. The source archive stays untouched. The copy has no publisher signature. The editor compares every output payload with the expected bytes before publishing the temporary file and checks the last saved disk image before replacing it.
+- Imported object data, triggers, cameras, localized strings, scripts, shadows and baked minimap images are retained as supplied. This pass edits terrain and pathing only. It does not regenerate baked images or change a campaign's mission sequence.
+
+## New map scope and disk contract
 
 This version authors 48 by 48 two-player Lordaeron Summer melee maps. The four-cell camera margin leaves 40 by 40 playable cells. It supports one object per cell and a four-neighbor connectivity check. The game handles precise collision, building footprints and movement. Starting areas and economy balance need playtesting. The overview uses tile samples, command icons and schematic trees and water. Game lighting, slopes and fog appear in Test Map.
 
-Only editor-authored projects can be reopened. Use Save As to rename a project. Arbitrary imported maps, custom objects, trigger editing, campaign editing, cliffs, 3D previews and simultaneous live synchronization are outside this version.
+Use Save As to rename a project. Custom object editing, trigger editing, campaign editing, cliff tools, 3D previews and live synchronization are outside this version.
 
 - `editor/document.c` owns the history, templates and validation. Index zero is southwest. Cell centers are 128 world units apart. Zero is empty in the object array. Bit 5 selects player two for owned objects.
 - `editor/archive.c` emits a single MPQ with W3I v18 or v25, W3E v11 terrain, a 192 by 192 WPM, tree and unit placements and war3map.j. The script configures slots, races and teams, creates mines and extra troops, and calls the melee startup, AI and victory functions in the installed scripts.
@@ -41,6 +66,7 @@ Only editor-authored projects can be reopened. Use Save As to rename a project. 
 
 ```sh
 make test-wc3-editor
+make test-wc3-editor-archives WC3DATA="$data"
 make test
 build/bin/worldeditor -data "$data" -roc -map AlderFord --example
 build/bin/worldeditor -data "$data" -roc -map AlderFord --capture overview.bmp
@@ -48,4 +74,4 @@ build/bin/worldeditor -data "$data" -roc -map AlderFord --smoke
 build/bin/worldeditor -data "$data" -tft -map AlderFord --smoke
 ```
 
-The unit suite runs without a display or game data. It independently reads the saved info, pathing and script members. The optional smoke commands create the example if absent, then run the same game launch with a hidden window, screenshot at frame 64 and limit of 85 frames. Verify G_ClientBegin, the screenshot, the chosen faction and the absence of script errors in the game log. The 1.31 data may report existing GammaNotch, GammaNotchLabel, ResolutionValue, SpellFilterLabel and SpellFilterValue bindings in the options UI.
+The default unit suite runs without a display or game data. The optional test-wc3-editor-archives target raises or lowers a vertex, saves a temporary copy, verifies its contents and reopens every installed map. It passed for 91 .w3m and 209 .w3x maps on the 1.31 data set. This checks the files and does not simulate each mission. It independently reads the saved info, pathing and script members. The optional smoke commands create the example if absent, then run the same game launch with a hidden window, screenshot at frame 64 and limit of 85 frames. Verify G_ClientBegin, the screenshot, the chosen faction and the absence of script errors in the game log. The 1.31 data may report existing GammaNotch, GammaNotchLabel, ResolutionValue, SpellFilterLabel and SpellFilterValue bindings in the options UI.
