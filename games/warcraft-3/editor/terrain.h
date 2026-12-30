@@ -11,6 +11,7 @@ typedef struct {
     int width, height, tiles, members;
     char id[TILES][5];
     uint8_t *vertices, *path, *markers;
+    oreBook_t book;
     terrain_state_t *state;
 } terrain_t;
 
@@ -24,6 +25,7 @@ bool terrain_dirty(const terrain_t *map);
 const uint8_t *terrain_vertex(const terrain_t *map, int x, int y);
 bool terrain_paint(terrain_t *map, int x, int y, int tool);
 void terrain_end(terrain_t *map);
+void terrain_edit_book(terrain_t *map, const oreBook_t *book);
 bool terrain_undo(terrain_t *map);
 bool terrain_redo(terrain_t *map);
 #endif

@@ -321,6 +321,236 @@ static edict_t *make_hero(uint32_t class_id, float hp, float mana, float x, floa
 	return ent;
 }
 
+/* Map spells use the normal ability command, cooldown, target and damage paths. */
+TEST(wc3_spell, authored_pulses_cost_and_reset) {
+    edict_t *caster=make_hero(MAKEFOURCC('H','p','a','l'),500,200,0,0);
+    edict_t *target=alloc_test_unit(MAKEFOURCC('h','f','o','o'),120,0);
+    target->s.player=1;
+    ((mapInfo_t *)level.mapinfo)->players[0].playerType=kPlayerTypeHuman;
+    ((mapInfo_t *)level.mapinfo)->players[1].playerType=kPlayerTypeHuman;
+    static UnitBalance_t hero={.strength=1};
+    caster->data.UnitBalance=&hero;
+    target->targtype=caster->targtype=TARG_GROUND;
+    target->svflags|=SVF_MONSTER;
+    target->health.value=target->health.max_value=500;
+    oreBook_t book={0};
+    ore_preset(&book,0,0);
+    oreSpell_t *s=&book.spell[0];
+    s->bind=ORE_HERO; s->delivery=ORE_INSTANT; s->cost=27; s->cooldown=37;
+    s->step[0]=(oreStep_t){ORE_DAMAGE,ORE_PRIMARY,ORE_ENEMY,17,0,0,3,5,1,ORE_ALWAYS};
+    s->step[1]=(oreStep_t){ORE_HEAL,ORE_CASTER,ORE_ALLY,6,0,0,1,0,1,ORE_ALWAYS};
+    level.time=1000;
+    caster->health.value=400;
+    T_ASSERT(S_InstallBook(&book));
+    S_GrantBook(caster);
+    uint32_t id=MAKEFOURCC('Z','s','0','1');
+    T_ASSERT(S_SpellAbilityForCode(id)!=NULL);
+    T_ASSERT(G_UnitAbilityLevel(caster,id)==1);
+    T_ASSERT(S_SpellAllowsTarget(id,caster,target));
+    T_ASSERT(!S_CastUnitTargetSpell(caster,id,caster));
+    T_ASSERT(caster->mana.value==200);
+    T_ASSERT(S_CastUnitTargetSpell(caster,id,target));
+    T_ASSERT(caster->mana.value==173 && caster->health.value==406);
+    T_ASSERT(target->health.value==483);
+    T_ASSERT(!S_CastUnitTargetSpell(caster,id,target));
+    edict_t *fx=NULL;
+    FOR_LOOP(i,globals.num_edicts)
+        if (g_edicts[i].inuse && g_edicts[i].think==S_AuthoredThink) fx=&g_edicts[i];
+    T_NOT_NULL(fx);
+    if (fx) {
+        level.time=1499; G_RunEntity(fx);
+        T_ASSERT(target->health.value==483);
+        level.time=1500; G_RunEntity(fx);
+        T_ASSERT(target->health.value==466);
+        level.time=2000; G_RunEntity(fx);
+        T_ASSERT(target->health.value==449 && !fx->inuse);
+    }
+    S_InstallBook(NULL);
+    T_ASSERT(!S_SpellAbilityForCode(id));
+}
+
+
+static edict_t *book_test_caster(int slot, oreBook_t *book) {
+    edict_t *caster=make_hero(MAKEFOURCC('h','r','i','f'),500,200,0,0);
+    caster->targtype=TARG_GROUND;
+    caster->s.player=0;
+    ((mapInfo_t *)level.mapinfo)->players[0].playerType=kPlayerTypeHuman;
+    ((mapInfo_t *)level.mapinfo)->players[1].playerType=kPlayerTypeHuman;
+    level.time=1000;
+    ore_preset(book,slot,slot);
+    return caster;
+}
+
+static edict_t *book_test_target(int player, float x, float y) {
+    edict_t *u=alloc_test_unit(MAKEFOURCC('h','f','o','o'),x,y);
+    u->health.value=500; u->health.max_value=750;
+    u->mana.value=u->mana.max_value=80;
+    u->s.player=player; u->svflags|=SVF_MONSTER; u->targtype=TARG_GROUND;
+    return u;
+}
+
+static edict_t *book_test_effect(void) {
+    FOR_LOOP(i,globals.num_edicts)
+        if (g_edicts[i].inuse && g_edicts[i].think==S_AuthoredThink) return &g_edicts[i];
+    return NULL;
+}
+
+TEST(wc3_spell, authored_homing_tracks_movement_and_rejects_slot_reuse) {
+    for (int reuse=0;reuse<2;reuse++) {
+        oreBook_t book={0};
+        edict_t *caster=book_test_caster(0,&book);
+        edict_t *target=book_test_target(1,300,0);
+        T_ASSERT(S_InstallBook(&book));
+        S_GrantBook(caster);
+        T_ASSERT(unit_issuetargetorder(caster,"Zs01",target));
+        edict_t *fx=book_test_effect();
+        T_NOT_NULL(fx);
+        if (fx) {
+            level.time=1100; G_RunEntity(fx);
+            T_FEQ(fx->s.origin2.x,90,0.01f);
+            T_ASSERT(target->health.value==500);
+            target->s.origin2.y=250;
+            if (reuse) target->spawn_time++;
+            level.time=1200; G_RunEntity(fx);
+            if (!reuse) {
+                T_ASSERT(fx->s.origin2.y>0);
+                level.time=1800; G_RunEntity(fx);
+            }
+            T_ASSERT(target->health.value==(reuse?500:435));
+            T_EQ(G_UnitStatusLevel(target,MAKEFOURCC('B','s','t','u')),reuse?0:1);
+            T_ASSERT(!book_test_effect());
+        }
+        S_InstallBook(NULL);
+    }
+}
+
+TEST(wc3_spell, authored_arc_pulses_recheck_occupants) {
+    oreBook_t book={0};
+    edict_t *caster=book_test_caster(1,&book);
+    edict_t *a=book_test_target(1,350,0);
+    edict_t *b=book_test_target(1,710,0);
+    const vec2_t point={350,0};
+    T_ASSERT(S_InstallBook(&book));
+    S_GrantBook(caster);
+    T_ASSERT(S_CastPointTargetSpell(caster,MAKEFOURCC('Z','s','0','2'),&point));
+    edict_t *fx=book_test_effect();
+    T_NOT_NULL(fx);
+    if (fx) {
+        level.time=1250; G_RunEntity(fx);
+        T_FEQ(fx->s.origin2.x,175,0.01f);
+        T_FEQ(fx->s.origin.z-CM_GetHeightAtPoint(175,0),285,0.1f);
+        T_ASSERT(a->health.value==500);
+        level.time=1500; G_RunEntity(fx);
+        T_ASSERT(a->health.value==478 && b->health.value==500);
+        a->s.origin2.x=710; b->s.origin2.x=350;
+        level.time=2200; G_RunEntity(fx);
+        T_ASSERT(a->health.value==478 && b->health.value==478);
+        level.time=3600; G_RunEntity(fx);
+        T_ASSERT(b->health.value==434 && !book_test_effect());
+    }
+    S_InstallBook(NULL);
+}
+
+TEST(wc3_spell, authored_chain_unique_capped_and_caster_resource) {
+    oreBook_t book={0};
+    edict_t *caster=book_test_caster(2,&book);
+    caster->mana.value=150;
+    edict_t *a=book_test_target(0,360,0), *b=book_test_target(0,610,0);
+    edict_t *c=book_test_target(0,860,0), *d=book_test_target(0,1010,0);
+    edict_t *enemy=book_test_target(1,400,0);
+    edict_t *healthy=book_test_target(0,420,0);
+    healthy->health.value=healthy->health.max_value;
+    book.spell[2].step[0].limit=3;
+    T_ASSERT(S_InstallBook(&book));
+    S_GrantBook(caster);
+    T_ASSERT(S_CastUnitTargetSpell(caster,MAKEFOURCC('Z','s','0','3'),a));
+    T_ASSERT(a->health.value==555 && b->health.value==555 && c->health.value==555);
+    T_ASSERT(d->health.value==500 && enemy->health.value==500);
+    T_ASSERT(caster->mana.value==170 && !book_test_effect());
+    S_InstallBook(NULL);
+}
+
+TEST(wc3_spell, authored_line_hits_first_valid_footprint_and_burns_later) {
+    oreBook_t book={0};
+    edict_t *caster=book_test_caster(3,&book);
+    edict_t *far=book_test_target(1,480,0), *hit=book_test_target(1,270,0);
+    edict_t *ally=book_test_target(0,200,0), *air=book_test_target(1,120,0);
+    air->targtype=TARG_AIR;
+    book.spell[3].layer=ORE_GROUND;
+    T_ASSERT(S_InstallBook(&book));
+    S_GrantBook(caster);
+    const vec2_t point={680,0};
+    T_ASSERT(S_CastPointTargetSpell(caster,MAKEFOURCC('Z','s','0','4'),&point));
+    edict_t *fx=book_test_effect();
+    T_NOT_NULL(fx);
+    if (fx) {
+        level.time=1600; G_RunEntity(fx);
+        T_ASSERT(hit->health.value==415 && hit->mana.value==80);
+        T_ASSERT(ally->health.value==500 && far->health.value==500 && air->health.value==500);
+        level.time=1800; G_RunEntity(fx);
+        T_ASSERT(hit->mana.value==45 && ally->mana.value==80 && !book_test_effect());
+    }
+    S_InstallBook(NULL);
+}
+
+TEST(wc3_spell, authored_self_cast_and_save_between_pulses) {
+    oreBook_t book={0};
+    edict_t *caster=book_test_caster(0,&book);
+    oreSpell_t *s=book.spell;
+    s->aim=ORE_SELF; s->delivery=ORE_INSTANT;
+    s->step[0]=(oreStep_t){ORE_RESTORE,ORE_CASTER,ORE_ALLY,20,0,0,3,5,1,ORE_ALWAYS};
+    s->step[1]=(oreStep_t){0};
+    caster->mana.value=90;
+    T_ASSERT(S_InstallBook(&book));
+    S_GrantBook(caster);
+    T_ASSERT(S_CastNoTargetSpell(caster,MAKEFOURCC('Z','s','0','1')));
+    edict_t *fx=book_test_effect();
+    T_NOT_NULL(fx);
+    if (fx) {
+        T_ASSERT(caster->mana.value==110);
+        cstring_t path=Test_TempPath("wc3-authored-spell-save.bin");
+        T_ASSERT(WriteGame(path));
+        G_GetChannel(fx)->spell_pulses=0;
+        fx->think=NULL;
+        T_ASSERT(ReadGame(path));
+        T_ASSERT(fx->think==S_AuthoredThink && S_SpellProjectileOwner(fx)==caster);
+        level.time=1499; G_RunEntity(fx);
+        T_ASSERT(caster->mana.value==110);
+        level.time=1500; G_RunEntity(fx);
+        T_ASSERT(caster->mana.value==130);
+        level.time=2000; G_RunEntity(fx);
+        T_ASSERT(caster->mana.value==150 && !book_test_effect());
+        remove(path);
+    }
+    S_InstallBook(NULL);
+}
+
+TEST(wc3_spell, authored_conditions_respect_deadlines_and_editor_order) {
+    oreBook_t book={0};
+    edict_t *caster=book_test_caster(0,&book);
+    edict_t *target=book_test_target(1,250,0);
+    oreSpell_t *s=book.spell;
+    s->delivery=ORE_INSTANT;
+    s->step[0]=(oreStep_t){ORE_DAMAGE,ORE_PRIMARY,ORE_ENEMY,150,0,1,2,4,1,ORE_ALWAYS};
+    s->step[1]=(oreStep_t){ORE_HEAL,ORE_PRIMARY,ORE_ENEMY,80,0,2,1,0,1,ORE_BELOW_HALF};
+    s->step[2]=(oreStep_t){ORE_BURN,ORE_PRIMARY,ORE_ENEMY,20,0,2,1,0,1,ORE_BELOW_HALF};
+    T_ASSERT(S_InstallBook(&book));
+    S_GrantBook(caster);
+    T_ASSERT(S_CastUnitTargetSpell(caster,MAKEFOURCC('Z','s','0','1'),target));
+    edict_t *fx=book_test_effect();
+    T_NOT_NULL(fx);
+    if (fx) {
+        /* Damage drops below half, then healing prevents the simultaneous burn.
+         * The second damage pulse is last even if all three times were skipped. */
+        level.time=1600; G_RunEntity(fx);
+        T_ASSERT(target->health.value==280 && target->mana.value==80);
+        T_ASSERT(!book_test_effect());
+    }
+    s->step[0].condition=255;
+    T_ASSERT(!S_InstallBook(&book));
+    T_ASSERT(!S_AuthoredRow(MAKEFOURCC('Z','s','0','1')));
+}
+
 /* Two authored rawcodes share Holy Bolt's callbacks but must read their own effect and resource data. */
 TEST(wc3_spell, shared_handler_uses_each_requested_rawcode) {
     const char slk[] =

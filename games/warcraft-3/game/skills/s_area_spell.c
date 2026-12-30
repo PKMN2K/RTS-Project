@@ -1002,6 +1002,8 @@ BZ_SIMPLE_SPELL_PROC(AbilityChannel) {
     float const follow_through = S_SpellData(spell->code, level, 1);
     edict_t *thinker;
 
+    if (S_AuthoredRow(spell->code)) S_AuthoredCast(caster,spell->code,st);
+
     /* Zero follow-through still ends the channel on the next think. */
     thinker = S_SpellChannelThinker(caster, spell->code);
     if (!thinker) return;

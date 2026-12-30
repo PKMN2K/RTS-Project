@@ -781,6 +781,7 @@ static bool G_LoadMap(cstring_t mapFilename, mapLoadYield_t yield) {
         GAME_MAP_LOAD_REPORT(mapFilename, "CM_LoadMap-failed", stage_start);
         G_SetMapUnitOverrides(NULL);
         G_SetMapAbilityOverrides(NULL);
+        S_InstallBook(NULL);
         return false;
     }
     GAME_MAP_LOAD_REPORT(mapFilename, "CM_LoadMap", stage_start);
@@ -811,6 +812,7 @@ static bool G_LoadMap(cstring_t mapFilename, mapLoadYield_t yield) {
     G_ResetAttackAlerts();
     G_SetMapUnitOverrides(CM_GetMapInfo());
     G_SetMapAbilityOverrides(CM_GetMapInfo());
+    S_LoadBook();
     /* SV_Map already wiped CS_IMAGES/CS_FONTS. Bind every panel once so write
      * paths do not parse FDF on first use. */
     UI_LoadHud();

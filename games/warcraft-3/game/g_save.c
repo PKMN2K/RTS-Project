@@ -178,7 +178,8 @@ static uint32_t const save_commit = MAKEFOURCC('W', '3', 'O', 'K');
 /* Browser version 14: JASS rawcode integers are big-endian (native 154). */
 /* Browser version 15 persists allied and enemy start priorities (native 155). */
 /* Browser version 16 saves per-owner melee exposure (native 156). */
-static uint32_t const save_version = 16;
+/* Version 17 saves authored projectile and pulse progress. */
+static uint32_t const save_version = 17;
 #else
 /* Version 137 appends Stampede channel, beast and blast callbacks to the save roster. */
 /* Version 138 registers the Lava Spawn split controller callback. */
@@ -199,7 +200,8 @@ static uint32_t const save_version = 16;
 /* Version 154 stores JASS rawcode integers big-endian, as scripts see them. */
 /* Version 155 persists both start-location priority tables. */
 /* Version 156 persists CripplePlayer recipients independently of alliances. */
-static uint32_t const save_version = 156;
+/* Version 157 saves authored projectile and pulse progress. */
+static uint32_t const save_version = 157;
 
 #endif
 
@@ -300,6 +302,7 @@ static saveCFunction_t const save_cfunctions[] = {
     SAVE_CFUNCTION(brewmaster_burn_think),
     SAVE_CFUNCTION(brewmaster_split_think),
     SAVE_CFUNCTION(S_ChannelThink),
+    SAVE_CFUNCTION(S_AuthoredThink),
 };
 
 static int SaveCFunctionIndex(void *func) {
@@ -1033,6 +1036,11 @@ static field_t const channel_fields[] = {
     TF(channel_t, owner_spawn_time, F_INT),
     TF(channel_t, target_spawn_time, F_INT),
     TF(channel_t, origin, F_VECTOR),
+    TF(channel_t, spell_aim, F_VECTOR),
+    TF(channel_t, spell_start, F_INT),
+    TF(channel_t, spell_last, F_INT),
+    TF(channel_t, spell_impact, F_INT),
+    TF(channel_t, spell_pulses, F_INT),
     { NULL, 0, 0, 0, 0, 0 }
 };
 

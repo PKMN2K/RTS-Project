@@ -2189,6 +2189,8 @@ AbilityData_t const *G_AbilityData(uint32_t id) {
     abilityDataCacheEntry_t *cache;
     AbilityData_t *row;
     if (override) return &override->row;
+    AbilityData_t const *authored=S_AuthoredRow(id);
+    if (authored) return authored;
     cache = ability_data_cache + (id * UINT32_C(2654435761) >> 24);
     if (cache->id == id && cache->generation == generation)
         return cache->row ? cache->row : &zero;
@@ -2729,6 +2731,7 @@ cstring_t FindConfigValue(cstring_t category, cstring_t field) {
     cstring_t value;
     uint32_t buff_parent = 0;
 
+    if ((value = S_AuthoredText(category,field))) return value;
     if ((value = G_MapItemText(category, field))) return value;
     if ((value = MapBuffText(category, field, &buff_parent))) return value;
     if (buff_parent) {

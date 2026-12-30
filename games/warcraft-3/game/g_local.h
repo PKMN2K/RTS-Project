@@ -2188,6 +2188,9 @@ typedef struct {
     vec2_t origin; // position when channel started (movement cancels channel)
     edict_t *source_item; /* pending spell-approach thinker owns this inventory origin */
     uint32_t source_item_spawn_time;
+    /* Detached spell instances keep their delivery and independent pulse clocks. */
+    vec2_t spell_aim;
+    uint32_t spell_start, spell_last, spell_impact, spell_pulses;
 } channel_t;
 
 /* Source/recipient presentation identity used to replace aura overlays without confusing ownership. */
@@ -4633,5 +4636,15 @@ extern struct edict_s *g_edicts;
 static inline uint32_t G_Time(void) { return level.time; }
 
 extern unitMeta_t const UnitsMetaData[];
+
+#include "../common/editor_spells.h"
+void S_LoadBook(void);
+bool S_InstallBook(const oreBook_t *book);
+void S_GrantBook(edict_t *unit);
+void S_AuthoredThink(edict_t *instance);
+void S_AuthoredCast(edict_t *caster, uint32_t code, spellTarget_t target);
+bool S_AuthoredMissile(uint32_t code);
+AbilityData_t const *S_AuthoredRow(uint32_t code);
+cstring_t S_AuthoredText(cstring_t category, cstring_t field);
 
 #endif

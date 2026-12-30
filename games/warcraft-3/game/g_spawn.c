@@ -629,6 +629,7 @@ void SP_CallSpawn(edict_t *edict) {
     } else if (edict->data.UnitUI->modelFile) {
         SP_SpawnUnit(edict);
         SP_monster_unit(edict);
+        S_GrantBook(edict);
     } else if (edict->data.ItemData->file) {
         SP_SpawnItem(edict);
     } else if (MAKEFOURCC('s', 'l', 'o', 'c') == edict->class_id) {

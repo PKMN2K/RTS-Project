@@ -13,6 +13,7 @@ void load_tiles(const terrain_t *map, const char *data);
 const char *tile_name(int index);
 void tile_picture(SDL_Rect box, int index, int variation);
 void terrain_picture(const terrain_t *map, SDL_Rect area, SDL_Rect clip, bool pathing, bool grid);
+void spell_icon(SDL_Rect box, int art);
 void picture(SDL_Rect box, int brush, int race, int variation);
 bool launch_game(const char *base, const char *data, const char *name, bool tft, bool smoke, char *error);
 int poll_game(void);

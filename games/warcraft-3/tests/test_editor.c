@@ -75,6 +75,13 @@ static void test_import(const char *dir, bool tft) {
     terrain_end(m);
     assert(terrain_paint(m,4,3,T_BLOCK));
     terrain_end(m);
+    oreBook_t book={0};
+    ore_preset(&book,1,1);
+    book.spell[1].cost=31;
+    book.spell[1].step[0].condition=ORE_HAS_MANA;
+    terrain_edit_book(m,&book);
+    assert(terrain_undo(m) && !ore_present(&m->book));
+    assert(terrain_redo(m) && ore_present(&m->book));
     assert(terrain_save(m,dir,"Imported",false,err) && !terrain_dirty(m));
     assert(!terrain_save(m,dir,"Imported",false,err));
     assert(terrain_undo(m) && terrain_dirty(m) && terrain_redo(m) && !terrain_dirty(m));
@@ -82,6 +89,7 @@ static void test_import(const char *dir, bool tft) {
     snprintf(path,sizeof(path),"%s/Maps/Editor/Imported.%s",dir,suffix);
     m=terrain_open(path,NULL,tft,err);
     assert(m && m->project && !terrain_dirty(m));
+    assert(ore_present(&m->book) && !memcmp(&book,&m->book,sizeof(book)));
     assert(terrain_vertex(m,4,3)[4]==0x21 && terrain_vertex(m,4,3)[0]==32);
     assert(terrain_vertex(m,4,3)[5]==5 && terrain_vertex(m,4,3)[6]==2);
     assert(SFileOpenArchive(path,0,0,&arc));
@@ -187,6 +195,14 @@ int main(int argc, char **argv) {
         assert(!save_map(argv[1], "River", &doc.map, &loaded, err));
         assert(load_map(argv[1], "River", tft, &loaded, err) && loaded.race[0] == 3);
         check_native(argv[1], tft);
+        ore_preset(&doc.map.book,0,0);
+        doc.map.book.spell[0].cost=37;
+        assert(save_map(argv[1],"River",&doc.map,&loaded,err));
+        assert(load_map(argv[1],"River",tft,&loaded,err));
+        assert(loaded.book.spell[0].cost==37);
+        doc.map.book.spell[0].step[0].repeat=255;
+        assert(!save_map(argv[1],"River",&doc.map,&loaded,err));
+        assert(load_map(argv[1],"River",tft,&loaded,err) && loaded.book.spell[0].step[0].repeat==1);
         test_import(argv[1], tft);
         new_map(&doc, tft, false);
         doc.player = 1;

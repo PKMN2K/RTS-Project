@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include "spell_panel.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,7 +13,7 @@ enum { INK = 0x10171c, PANEL = 0x19242b, LINE = 0x364750, TEXT = 0xe8eee9,
        MUTED = 0xa7bbbe, GOLD = 0xeec270, RED = 0xef655c, BLUE = 0x609cf7 };
 enum { NONE, NEW, OPEN, SAVE, SAVE_AS, TEST, UNDO, REDO, GRID, P1, P2, RACE,
        SMALL, MEDIUM, LARGE, ROC, TFT, ACCEPT, CANCEL, QUIT, RESET_VIEW, IMPORT, BACK, NEXT,
-       OVERLAY, PREV_TILE, NEXT_TILE, TOOL = 40, TERRAIN_TOOL = 56, FILE_ROW = 80 };
+       OVERLAY, PREV_TILE, NEXT_TILE, SPELLS, TOOL = 40, TERRAIN_TOOL = 56, FILE_ROW = 80 };
 typedef struct { SDL_Rect rect; int action; } button_t;
 static const char *races[] = {"Human", "Orc", "Undead", "Night Elf"};
 static const char *tools[] = {"Grass", "Dirt", "Path", "Rough", "Rock", "Water",
@@ -293,6 +294,10 @@ static void action(int id) {
     }
     if (id >= TOOL) { brush = id - TOOL; message("", false); return; }
     switch (id) {
+        case SPELLS:
+            modal=SPELLS;
+            spells_open(terrain ? &terrain->book : &doc.map.book);
+            break;
         case QUIT: if (changed()) dialog(QUIT); else quit = true; break;
         case IMPORT: case NEW: case OPEN: case SAVE_AS: dialog(id); break;
         case SAVE: save(name, exists); break;
@@ -607,15 +612,17 @@ static void draw_terrain(void) {
 }
 
 static void draw(void) {
+    if (modal==SPELLS) { spells_draw(renderer); return; }
     button_count = 0;
     char buf[128];
     fill((SDL_Rect){0,0,WIDTH,HEIGHT},INK);
     fill((SDL_Rect){0,0,WIDTH,62},PANEL);
     label(24,15,TITLE,GOLD,"World Editor");
     snprintf(buf,sizeof(buf),"%s.%s%s",name,ext(doc.map.tft),dirty() ? " *" : "");
-    SDL_RenderSetClipRect(renderer,&(SDL_Rect){185,5,310,48});
+    SDL_RenderSetClipRect(renderer,&(SDL_Rect){185,5,206,48});
     label(185,20,BOLD,TEXT,buf);
     SDL_RenderSetClipRect(renderer,NULL);
+    button(SPELLS,394,11,100,40,"Spells",false);
     button(IMPORT,502,11,103,40,"Import",false);
     button(NEW,613,11,76,40,"New",false);
     button(OPEN,697,11,80,40,"Open",false);
@@ -692,12 +699,24 @@ static void key(SDL_KeyboardEvent e) {
         if (k == SDLK_n) action(NEW);
         if (k == SDLK_o) action(OPEN);
         if (k == SDLK_i) action(IMPORT);
+        if (k == SDLK_b) action(SPELLS);
     } else if (k == SDLK_F5 && !e.repeat) action(TEST);
     else if (k == SDLK_g) action(GRID);
     else if (k == SDLK_HOME) action(RESET_VIEW);
 }
 
 static void event(SDL_Event e) {
+    if (modal==SPELLS) {
+        if (e.type==SDL_DROPFILE) { SDL_free(e.drop.file); return; }
+        spellResult_t result=spells_event(&e);
+        if (result==SPELL_APPLY) {
+            if (terrain) terrain_edit_book(terrain,spells_draft());
+            else edit_book(&doc,spells_draft());
+            dialog(NONE);
+            message("Spells applied. Save or press F5 to play.",false);
+        } else if (result==SPELL_DISCARD || e.type==SDL_QUIT) dialog(NONE);
+        return;
+    }
     if (e.type==SDL_DROPFILE) {
         if (e.drop.file && strlen(e.drop.file)<sizeof(dropped)) {
             action(IMPORT);
@@ -771,7 +790,7 @@ static bool capture(const char *path) {
 }
 
 int main(int argc, char **argv) {
-    bool tft = false, smoke = false, example = false;
+    bool tft = false, smoke = false, example = false, spell_demo=false, panel_capture=false;
     const char *output=NULL, *stem=NULL, *source=NULL;
     data = "data/Warcraft III";
     for (int i = 1; i < argc; i++) {
@@ -780,15 +799,21 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-import") && i+1 < argc) source=argv[++i];
         else if (!strcmp(argv[i], "-tft")) tft = true;
         else if (!strcmp(argv[i], "-roc")) tft = false;
+        else if (!strcmp(argv[i], "--spell-demo")) spell_demo=true;
+        else if (!strcmp(argv[i], "--spells")) panel_capture=true;
         else if (!strcmp(argv[i], "--example")) example = true;
         else if (!strcmp(argv[i], "--smoke")) smoke = true;
         else if (!strcmp(argv[i], "--capture") && i+1 < argc) output = argv[++i];
         else {
-            fprintf(stderr,"worldeditor -data DIR [-roc|-tft] [-map NAME] [-import PATH] [--example|--smoke|--capture FILE.bmp]\n");
+            fprintf(stderr,"worldeditor -data DIR [-roc|-tft] [-map NAME] [-import PATH] [--spell-demo] [--spells] [--example|--smoke|--capture FILE.bmp]\n");
             return 2;
         }
     }
     if ((stem && !valid_name(stem)) || !*data || strlen(data) > 900) return 2;
+    if (spell_demo) {
+        if (source) return 2;
+        if (!stem) stem="SpellLab";
+    }
     base=SDL_GetBasePath();
     if (!base) return 1;
     char path[1152];
@@ -811,7 +836,16 @@ int main(int argc, char **argv) {
                 new_map(&doc,tft,true);
                 message("Existing file is protected. Use Open or Save As.",true);
             }
-        } else new_map(&doc,tft,true);
+        } else {
+            new_map(&doc,tft,true);
+            if (spell_demo) {
+                for (int i=0;i<ORE_SLOTS;i++) ore_preset(&doc.map.book,i,i);
+                int start=find_start(&doc.map,0);
+                doc.map.object[start+2*SIDE]=BRUSH_RANGED;
+                doc.map.object[start+2*SIDE+4]=BRUSH_FIGHTER+OWNER;
+                doc.map.object[start+3*SIDE+5]=BRUSH_FIGHTER+OWNER;
+            }
+        }
         saved=doc.map;
     }
     snprintf(path,sizeof(path),"%s/Maps/Editor/%s.%s",data,name,ext(doc.map.tft));
@@ -843,6 +877,7 @@ int main(int argc, char **argv) {
     load_tiles(terrain,data);
     SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
     SDL_StopTextInput();
+    if (panel_capture) action(SPELLS);
     int result = 0;
     bool redraw=true;
     while (!quit) {

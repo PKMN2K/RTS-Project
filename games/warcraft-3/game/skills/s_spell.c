@@ -485,6 +485,7 @@ bool S_TryBlockSpellShield(edict_t *caster, uint32_t code, edict_t *target) {
 }
 
 bool S_SpellShieldImpactDeferred(uint32_t code) {
+    if (S_AuthoredMissile(code)) return true;
     ability_t const *ability = S_SpellAbilityForCode(code);
     return ability && (ability->proc == CAbilityThunderBolt || ability->proc == CAbilityFireBolt ||
                        ability->proc == CAbilityStormBoltCampaign || ability->proc == CAbilityDeathCoil ||

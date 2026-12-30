@@ -1,5 +1,6 @@
 /* Keep the authoring state and the playable native map in one MPQ. */
 #include "editor.h"
+#include <stddef.h>
 #include "common/mpq.h"
 #include <errno.h>
 #include <stdarg.h>
@@ -213,12 +214,16 @@ static bool transfer(handle_t arc, const char *name, const map_t *map, bool read
     if (!s) return false;
     s->arc = arc;
     s->reading = reading;
-    raw(s, VERSION, 4); raw(s, map, sizeof(*map)); member(s, DOCUMENT);
+    raw(s, VERSION, 4); raw(s, map, offsetof(map_t,book)); member(s, DOCUMENT);
     write_info(s, name, map);
     write_terrain(s, map);
     write_objects(s, map, true);
     write_objects(s, map, false);
     write_script(s, map);
+    if (ore_present(&map->book)) {
+        raw(s,&map->book,sizeof(map->book));
+        member(s,ORE_MEMBER);
+    }
     bool ok = !s->failed;
     free(s);
     return ok;
@@ -226,16 +231,23 @@ static bool transfer(handle_t arc, const char *name, const map_t *map, bool read
 
 static bool read_archive(const char *path, const char *name, bool tft, map_t *out) {
     handle_t arc;
-    struct { char tag[4]; map_t map; } data;
+    struct { char tag[4]; map_t map; } data={0};
     if (!SFileOpenArchive(path, 0, 0, &arc)) return false;
     /* Reject maps augmented by other tools instead of dropping imported members on save. */
     static const char expected[] =
         DOCUMENT "\nwar3map.w3i\nwar3map.w3e\nwar3map.wpm\nwar3map.doo\n"
         "war3mapUnits.doo\nwar3map.j\n(listfile)\n";
-    char members[sizeof(expected)-1];
-    bool ok = read_exact(arc, "(listfile)", members, sizeof(members)) &&
-        !memcmp(members, expected, sizeof(members)) &&
-        read_exact(arc, DOCUMENT, &data, sizeof(data)) &&
+    static const char enhanced[] =
+        DOCUMENT "\nwar3map.w3i\nwar3map.w3e\nwar3map.wpm\nwar3map.doo\n"
+        "war3mapUnits.doo\nwar3map.j\n" ORE_MEMBER "\n(listfile)\n";
+    char members[sizeof(enhanced)];
+    bool classic=read_exact(arc,"(listfile)",members,sizeof(expected)-1) &&
+                 !memcmp(members,expected,sizeof(expected)-1);
+    bool spells=read_exact(arc,"(listfile)",members,sizeof(enhanced)-1) &&
+                !memcmp(members,enhanced,sizeof(enhanced)-1) &&
+                read_exact(arc,ORE_MEMBER,&data.map.book,sizeof(oreBook_t)) && ore_present(&data.map.book);
+    bool ok = (classic || spells) &&
+        read_exact(arc, DOCUMENT, &data, 4+offsetof(map_t,book)) &&
         !memcmp(data.tag, VERSION, 4) && data.map.tft == tft &&
         !validate(&data.map) && transfer(arc, name, &data.map, true);
     SFileCloseArchive(arc);

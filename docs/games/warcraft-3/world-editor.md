@@ -26,6 +26,45 @@ build/bin/openwarcraft3 -data "$data" -roc +map Maps/Editor/AlderFord.w3m
 build/bin/openwarcraft3 -data "$data" -tft +map Maps/Editor/AlderFord.w3x
 ```
 
+## Create a spell and try it in a match
+
+Launch the editor with an encounter near the first player's base.
+
+```sh
+build/bin/worldeditor -data "$data" -tft --spell-demo --spells
+```
+
+Use `-roc` for Reign of Chaos. This command creates a new SpellLab project in memory or reopens the existing one. Add `-map AnotherName` to start fresh. Choose **Spells** or press Ctrl+B on any new or imported map.
+
+1. Choose Q, W, E or R. Click the name to replace it. Choose **Grant to** to assign a spell to the matching units for all active players. Set it to **Disabled** to leave that slot out. The first visit offers four presets. **Reset preset** replaces the selected slot only.
+2. Set the cast target, eligible side, ground or air layer, mana cost, cooldown, range and delivery. Homing requires a unit. A self cast is instant. A point has no primary unit unless a projectile intercepts one.
+3. Select an effect row. Change **Action** to add an effect. Shift-click a number's plus or minus button to change it by ten steps. Use **Up** and **Down** to change processing order and **Clear** to remove a row.
+4. Choose **Apply to map** to commit the draft as one undo step. Escape discards the draft. Save with Ctrl+S or press F5 to save and launch the game. Return to the editor after the match to adjust values and test again.
+5. In SpellLab, select a red Rifleman near the Town Hall. Use the lower command buttons to cast on the blue Grunts, a nearby patch of ground or an injured ally. The examples cost zero mana because Riflemen have no mana pool. Use a hero or a mana user to experiment with costs.
+
+| Slot | Example | Behavior |
+| --- | --- | --- |
+| Q | Cinder Bolt | Follows an enemy, deals 65 damage and stuns for 1.2 seconds. |
+| W | Ember Field | Lands at the chosen point. Deals 22 damage to up to 12 enemies within 250 units every 0.7 seconds for four pulses. |
+| E | Life Surge | Heals up to five injured allies for 55 each, jumping up to 300 units per hop. Restores 20 mana to the caster if it has room. |
+| R | Arc Lance | Hits the first eligible enemy on the line for 85 damage. After 0.2 seconds, drains 35 mana from up to six enemies within 150 units of impact. |
+
+### Combining effects
+
+Each of the four slots has five independent effect rows. Each row can deal damage, heal, stun, burn mana or restore mana. **Apply to** selects the primary unit, the caster, a circle at impact, or a chain starting there. **Affects** controls friend and enemy filtering independently on each row. **Only if** checks the recipient's current health, mana, stun state or hero status. Conditions run before target selection and again before application. An ineligible unit does not consume a jump.
+
+For a conditional combo, reset Cinder Bolt and change its stun row to **Only if** > **HP below 50%**. The damage lands first. A target pushed under half health by the hit will be stunned. Move the stun row above damage to check health before the hit instead.
+
+Delay begins at impact. Each row fires one to ten times at its own interval. Time advances in tenths of a second for authored settings. The game processes due pulses in chronological order, breaking ties from top to bottom. Each area search takes up to 24 of the nearest valid units. Each chain hop starts at the last recipient and skips units already visited that pulse. Areas stay at impact and check current occupants on each pulse.
+
+An instant spell resolves at cast time. A homing missile follows its original target and stops if it becomes invalid. Ballistic fire locks the destination at launch, so a unit can dodge a direct hit. Intercept sweeps the distance traveled each simulation step against eligible unit footprints. Terrain and trees do not block these spells. Missiles time out after 30 seconds. The game checks spell shields on targeted missiles at impact.
+
+### Map and runtime details
+
+The optional `openrealm.spells` member is a 344-byte OSP1 record. The existing ORE1 document and the scenario's native spell data stay separate. Maps without this member keep their original behavior. These extra spells require the paired OpenRealm game. Keep the same map revision when resuming a match.
+
+The ranged, melee and worker groups use the unit IDs in the new-map placement palette. Heroes and non-building mana users use game data. The game grants spells on spawn. Existing commands can compete for command-card space or hotkeys. Reserve the lower row and the spell IDs Zs01 through Zs04. Conflicting spell definitions disable the custom set and produce a diagnostic. Map scripts can issue a string order such as `call IssueTargetOrder(caster, "Zs01", enemy)` or `call IssuePointOrder(caster, "Zs02", x, y)` on a unit that has the matching spell. The editor supplies presets and a fixed effect vocabulary. It has no general-purpose trigger graph, custom missile art importer or automatic AI casting policy.
+
 ## Import an existing map
 
 1. Click **Import** or press Ctrl+I. Pick the edition and type part of the map name, such as `bootybay` or `echoisles`. Page Up and Page Down move through results. Press Enter to import the selected map. You can also drag a loose .w3m or .w3x file into the window.
@@ -49,7 +88,7 @@ build/bin/worldeditor -data "$data" -tft -map Islands
 - WPM v0 has four pathing cells per axis for each terrain tile. The editor modifies only bit 0x02 or 0x08 across that 4 by 4 region. Undo snapshots include each touched vertex and its pathing region once per drag, capped at 64 strokes or 32 MiB.
 - The overview resolves terrain art via TerrainArt/Terrain.slk. It approximates water, elevation and tree cover. Blue circles show player starts, gold circles show mines and small white points show units when zoomed in. Placement markers are a read-only preview of supported W3do v7/v8 records. Scripts may spawn or move objects during play.
 - The editor rebuilds the archive with fresh bookkeeping and a five-byte openrealm.terrain marker containing ORT1 and the edition. The source archive stays untouched. The copy has no publisher signature. The editor compares every output payload with the expected bytes before publishing the temporary file and checks the last saved disk image before replacing it.
-- Imported object data, triggers, cameras, localized strings, scripts, shadows and baked minimap images are retained as supplied. This pass edits terrain and pathing only. It does not regenerate baked images or change a campaign's mission sequence.
+- Imported object data, triggers, cameras, localized strings, scripts, shadows and baked minimap images are retained as supplied. The editor stores spell definitions separately from terrain and pathing changes. It does not regenerate baked images or change a campaign's mission sequence.
 
 ## New map scope and disk contract
 
@@ -68,6 +107,9 @@ Use Save As to rename a project. Custom object editing, trigger editing, campaig
 make test-wc3-editor
 make test-wc3-editor-archives WC3DATA="$data"
 make test
+build/bin/worldeditor -data "$data" -tft --spell-demo --spells --capture spells.bmp
+build/bin/worldeditor -data "$data" -roc --spell-demo --smoke
+build/bin/worldeditor -data "$data" -tft --spell-demo --smoke
 build/bin/worldeditor -data "$data" -roc -map AlderFord --example
 build/bin/worldeditor -data "$data" -roc -map AlderFord --capture overview.bmp
 build/bin/worldeditor -data "$data" -roc -map AlderFord --smoke

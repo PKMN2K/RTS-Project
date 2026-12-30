@@ -28,10 +28,16 @@
 
 typedef struct { uint32_t size; uint8_t *bytes; } buffer_t;
 typedef struct { int index; uint8_t vertex[7], path[16]; } edit_t;
-typedef struct { int count, capacity; edit_t *edits; } stroke_t;
+typedef struct {
+    int count, capacity;
+    edit_t *edits;
+    bool spell_edit;
+    oreBook_t book;
+} stroke_t;
 struct terrain_state_s {
     buffer_t source, land, path, names;
     char *member[MAX_MEMBERS];
+    oreBook_t saved_book;
     int saved, cursor, count;
     uint8_t *visited;
     stroke_t stack[HISTORY], pending;
@@ -137,6 +143,16 @@ static bool index_map(terrain_t *m, handle_t arc, uint32_t blocks) {
         if (strlen(n)>255 || m->members>=MAX_MEMBERS-1) return false;
         for (char *p=n;*p;p++) if (*p=='\\') *p='/';
         if (*n=='/' || strstr(n,"//") || n[strlen(n)-1]=='/') return false;
+        if (!strcasecmp(n,ORE_MEMBER)) {
+            if (ore_present(&m->book)) return false;
+            buffer_t payload=read_member(arc,n,sizeof(m->book));
+            if (payload.size==sizeof(m->book)) memcpy(&m->book,payload.bytes,sizeof(m->book));
+            free(payload.bytes);
+            if (!ore_present(&m->book) || ore_validate(&m->book)) return false;
+            s->saved_book=m->book;
+            accounted++;
+            continue;
+        }
         if (!strcasecmp(n,PROJECT)) {
             if (m->project) return false;
             buffer_t tag=read_member(arc,n,5);
@@ -351,7 +367,7 @@ bool terrain_paint(terrain_t *m, int x, int y, int tool) {
 
 void terrain_end(terrain_t *m) {
     terrain_state_t *s=m->state;
-    if (!s->pending.count) return;
+    if (!s->pending.count && !s->pending.spell_edit) return;
     for (int i=0;i<s->pending.count;i++) s->visited[s->pending.edits[i].index]=0;
     while (s->count>s->cursor) free(s->stack[--s->count].edits);
     if (s->saved>s->cursor) s->saved=-1;
@@ -369,18 +385,33 @@ void terrain_end(terrain_t *m) {
     s->pending=(stroke_t){0};
 }
 
+void terrain_edit_book(terrain_t *m, const oreBook_t *book) {
+    if (!memcmp(&m->book,book,sizeof(*book))) return;
+    terrain_end(m);
+    m->state->pending.spell_edit=true;
+    m->state->pending.book=m->book;
+    m->book=*book;
+    terrain_end(m);
+}
+
 static bool history(terrain_t *m, bool redo) {
     terrain_end(m);
     terrain_state_t *s=m->state;
     if (redo ? s->cursor==s->count : !s->cursor) return false;
     stroke_t *stroke=&s->stack[redo ? s->cursor++ : --s->cursor];
+    if (stroke->spell_edit) {
+        oreBook_t copy=m->book;
+        m->book=stroke->book;
+        stroke->book=copy;
+    }
     for (int i=0;i<stroke->count;i++) swap_cell(m,&stroke->edits[i],true);
     return true;
 }
 bool terrain_undo(terrain_t *m) { return history(m,false); }
 bool terrain_redo(terrain_t *m) { return history(m,true); }
 bool terrain_dirty(const terrain_t *m) {
-    return m->state->pending.count || m->state->cursor!=m->state->saved;
+    return memcmp(&m->book,&m->state->saved_book,sizeof(m->book)) ||
+           m->state->pending.count || m->state->cursor!=m->state->saved;
 }
 
 static bool transfer_map(const terrain_t *m, handle_t target, bool verify) {
@@ -404,6 +435,13 @@ static bool transfer_map(const terrain_t *m, handle_t target, bool verify) {
             free(written.bytes);
         } else ok=SFileAddFileFromBuffer(target,name,payload.bytes,payload.size);
         free(owned.bytes);
+    }
+    if (ok && ore_present(&m->book)) {
+        if (verify) {
+            buffer_t copy=read_member(target,ORE_MEMBER,sizeof(m->book));
+            ok=copy.size==sizeof(m->book) && !memcmp(copy.bytes,&m->book,sizeof(m->book));
+            free(copy.bytes);
+        } else ok=SFileAddFileFromBuffer(target,ORE_MEMBER,&m->book,sizeof(m->book));
     }
     SFileCloseArchive(source);
     return ok;
@@ -437,6 +475,8 @@ static bool keep_prefix(const terrain_t *m, const char *path) {
 bool terrain_save(terrain_t *m, const char *data, const char *name, bool replace, char *error) {
     char path[1024], tmp[1032], dir[1024];
     terrain_end(m);
+    const char *issue=ore_validate(&m->book);
+    if (issue) { strcpy(error,issue); return false; }
     strcpy(error,"Invalid map name or data path.");
     if (!project_path(m,data,name,path)) return false;
     strcpy(error,"Cannot write to Maps/Editor.");
@@ -480,6 +520,7 @@ bool terrain_save(terrain_t *m, const char *data, const char *name, bool replace
         m->state->source=copy;
         m->project=true;
         m->state->saved=m->state->cursor;
+        m->state->saved_book=m->book;
         *error=0;
     } else free(copy.bytes);
     return ok;

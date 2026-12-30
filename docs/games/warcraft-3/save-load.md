@@ -1356,3 +1356,17 @@ rawcodes as big-endian integers. JASS integers in globals and hashtables carry
 no rawcode type marker, so older values cannot be converted independently of
 ordinary integers. The exact-version check rejects earlier saves. Engine rawcodes
 retain their existing layout, and this change introduces no network wire fields.
+
+## Map-authored projectiles and timed effects
+
+Native version 157 and browser version 17 register `S_AuthoredThink` and
+persist the projectile destination, launch time, last movement time, impact
+time and per-row pulse counts in the channel component. The existing owner
+and target incarnation fields prevent a new unit from inheriting an old
+missile. The map supplies the spell definitions on load. Keep the original
+map revision with the save. Earlier match saves fail the version check.
+Existing map files remain readable.
+
+`wc3_spell.authored_self_cast_and_save_between_pulses` verifies that saving
+after the first mana pulse and loading again preserves the next two deadlines
+and retires the effect after the last pulse.

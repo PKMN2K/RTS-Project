@@ -21,6 +21,12 @@ typedef struct {
 static typeface_t faces[3];
 static SDL_Texture *icons[4][BRUSH_ERASE];
 static SDL_Renderer *screen;
+static SDL_Texture *spell_icons[4];
+void spell_icon(SDL_Rect box, int art) {
+    static const int colors[]={0xb36b33,0xb75129,0x589f73,0x528ebd};
+    if (spell_icons[art]) SDL_RenderCopy(screen,spell_icons[art],NULL,&box);
+    else fill(box,colors[art]);
+}
 
 static bool load_font(const char *base, int face, int size) {
     char path[2048];
@@ -127,6 +133,8 @@ bool load_art(SDL_Renderer *renderer, const char *base, const char *data) {
     }
     for (int i = 0; i < 5; i++)
         icons[0][i] = blp(archive, "TerrainArt/LordaeronSummer/Lords_", tiles[i]);
+    const char *spell_names[]={"FireBolt","BreathOfFire","HealingWave","ChainLightning"};
+    for (int i=0;i<4;i++) spell_icons[i]=blp(archive,buttons,spell_names[i]);
     icons[0][BRUSH_MINE] = blp(archive, buttons, "GoldMine");
     for (int r = 0; r < 4; r++) {
         icons[r][BRUSH_START] = blp(archive, buttons, units[r][0]);

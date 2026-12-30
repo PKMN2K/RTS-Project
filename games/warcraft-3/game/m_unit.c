@@ -839,6 +839,12 @@ bool G_OrderDefinitionInfo(uint32_t index, uint32_t *id, cstring_t  *name, uint3
 
 static uint32_t unit_spell_code_for_order(edict_t const *unit, cstring_t order) {
     if (!unit || !order) return 0;
+    /* Map-local spells can also be ordered by their four-character name in JASS. */
+    if (strlen(order)==4) {
+        uint32_t code;
+        memcpy(&code,order,4);
+        if (S_AuthoredRow(code) && G_UnitAbilityLevel(unit,code)) return code;
+    }
     if ((!strcmp(order, "burrow") || !strcmp(order, "unburrow")) &&
         (unit->class_id == MAKEFOURCC('u','c','r','y') || unit->class_id == MAKEFOURCC('u','c','r','m'))) {
         uint32_t const code = MAKEFOURCC('A','b','u','r');

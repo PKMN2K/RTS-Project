@@ -2,6 +2,7 @@
 #define WC3_EDITOR_H
 #include <stdbool.h>
 #include <stdint.h>
+#include "../common/editor_spells.h"
 
 #define SIDE 48                 /* Terrain cells on each axis. */
 #define BORDER 4                /* Camera margin in cells. */
@@ -18,6 +19,7 @@ enum {
 };
 typedef struct {
     uint8_t tft, race[2], ground[CELLS], object[CELLS];
+    oreBook_t book;
 } map_t;
 typedef struct {
     map_t map, history[HISTORY];
@@ -27,6 +29,7 @@ typedef struct {
 
 void new_map(document_t *doc, bool tft, bool sample);
 bool paint(document_t *doc, int cell, int brush);
+void edit_book(document_t *doc, const oreBook_t *book);
 void cycle_race(document_t *doc);
 void end_stroke(document_t *doc);
 bool undo(document_t *doc);

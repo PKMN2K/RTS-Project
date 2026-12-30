@@ -49,6 +49,14 @@ bool redo(document_t *doc) {
     return true;
 }
 
+void edit_book(document_t *doc, const oreBook_t *book) {
+    if (!memcmp(&doc->map.book,book,sizeof(*book))) return;
+    end_stroke(doc);
+    begin_stroke(doc);
+    doc->map.book=*book;
+    end_stroke(doc);
+}
+
 void cycle_race(document_t *doc) {
     end_stroke(doc);
     begin_stroke(doc);
@@ -123,6 +131,8 @@ void new_map(document_t *doc, bool tft, bool sample) {
 
 /* Cheap topology check for test play. The game resolves actual unit footprints. */
 const char *validate(const map_t *map) {
+    const char *issue=ore_validate(&map->book);
+    if (issue) return issue;
     int starts[2] = {0}, queue[CELLS], head = 0, tail = 0;
     bool seen[CELLS] = {false};
     const int delta[] = {1, -1, SIDE, -SIDE};
