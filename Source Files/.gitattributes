@@ -1,0 +1,3 @@
+*.zip.* -text -diff -merge
+SHA256SUMS text eol=lf
+*.py text eol=lf
