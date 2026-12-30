@@ -543,7 +543,8 @@ bool S_BlackArrowPrepareAttack(edict_t *attacker, edict_t *target, uint32_t *abi
 int S_BlackArrowDamageForShot(uint32_t ability, uint32_t level, int damage);
 void S_BlackArrowMarkHit(edict_t *attacker, edict_t *target, uint32_t ability, uint32_t level);
 void S_ResolveAttackHit(edict_t *attacker, edict_t *target, int damage);
-void S_ResolveAttackHitWithArrow(edict_t *attacker, edict_t *target, int damage,
+bool S_ResolveDirectMissileHit(edict_t *shot);
+bool S_ResolveAttackHitWithArrow(edict_t *attacker, edict_t *target, int damage,
                                  uint32_t arrow_code, uint32_t arrow_level);
 /* Primary attack damage only; secondary/spell/retaliation damage must not Pillage. */
 void S_PillageOnAttackDamage(edict_t *attacker, edict_t *target, float health_removed);
@@ -600,7 +601,8 @@ float S_SoulBurnDamageRate(edict_t const *unit);
 float S_SoulBurnDamageReduction(edict_t const *unit);
 float S_PurgeMoveReduction(edict_t const *unit);
 bool S_PurgeIsImmobilized(edict_t const *unit);
-void S_MoonGlaiveAttack(edict_t *attacker, edict_t *primary, int damage);
+void S_MoonGlaiveLaunch(edict_t *shot, unitAttack_t const *weapon, uint32_t area_targets);
+bool S_MoonGlaiveNext(edict_t *shot, attackBounce_t *chain);
 void S_SlowPoisonOnHit(edict_t *attacker, edict_t *target);
 void S_PoisonOnHit(edict_t *attacker, edict_t *target);
 float S_SlowPoisonMoveReduction(edict_t const *unit);

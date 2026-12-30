@@ -232,7 +232,7 @@ bool G_UnitUsesUpgrade(edict_t const *unit, uint32_t upgrade_id) {
 /* Moon Glaive is a weapon-profile upgrade, not a new attack ability: Huntresses
  * already bounce to one additional target before researching Remg. Only units
  * which opt in through Upgrades Used gain the extra bounce. Resolve ownership
- * at hit time for JASS technology changes, captures and save/load. */
+ * at launch so tech changes and captures affect only subsequent shots. */
 int32_t G_MoonGlaiveResearchLevel(edict_t const *unit) {
     gameClient_t *owner;
     uint32_t const upgrade = MAKEFOURCC('R', 'e', 'm', 'g');

@@ -227,7 +227,7 @@ typedef struct {
     cstring_t attackType, rangeTest, damageUpgrade, damageModifier, weaponType, weaponSound;
     int32_t damageDice, damageSides, damageBase, damageUpgradeAmount;
     int32_t areaTargets, maxTargets, targetsAllowed;
-    cstring_t targetsAllowedText; /* UnitWeapons.slk targsN is a comma-separated target list */
+    cstring_t targetsAllowedText, areaTargetsText; /* targsN and splashTargsN are target lists */
     float damagePoint, backswingPoint, cooldown;
     float minCooldown, minDamage, averageDamage, maxDamage, damagePerSecond;
     float damageLossFactor, range, rangeBuffer;

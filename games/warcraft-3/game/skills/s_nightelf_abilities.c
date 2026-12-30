@@ -73,73 +73,68 @@ cstring_t const barkskin_orders[] = { "barkskinon", "barkskinoff", NULL };
 
 BZ_ABILITY_PROC(CAbilityMoonGlaive) { return CAbilityPassive(ent, msg, call); }
 
-/* The stock Huntress weapon is mbounce with two total targets before
- * research (the primary plus one bounce). Remg grants one additional target;
- * it does not unlock the first bounce. Custom unit data can author a different
- * base target count and damage-loss factor on its attack profile. Amgr is the
- * independent (no-research) version, used by campaign units such as Naisha.
- *
- * This is invoked only after the primary attack passes evasion/miss checks.
- * Damage has already been mitigated for the primary; like the other secondary
- * attack effects, do not run G_AttackDamage again and double-apply armor.
- * Secondary hits use T_Damage rather than retriggering primary attack procs. */
-void S_MoonGlaiveAttack(edict_t *attacker, edict_t *primary, int damage) {
-    uint32_t level, code, total;
-    float range, loss, bounce_damage;
-    edict_t *visited[8], *current;
-    uint32_t nvisited = 1;
-    unitAttack_t const *profile;
-
-    if (!attacker || !attacker->inuse || !attacker->unit_state || !primary || damage <= 0) return;
-    code = ID_MOON_GLAIVE;
-    level = G_UnitAbilityLevel(attacker, code);
-    if (!level) { code = ID_MOON_GLAIVER; level = G_UnitAbilityLevel(attacker, code); }
-    if (!level) return;
-    profile = &attacker->unit_state->attack1;
-    /* DataA is only a fallback for custom ability/weapon combinations. The
-     * weapon's authored utc1 takes precedence when it is populated. */
-    total = profile->maxTargets;
+/* The total includes the primary. Only Amgl benefits from player research.
+ * Capture the selected slot before a morph or a new order can replace it. */
+void S_MoonGlaiveLaunch(edict_t *shot, unitAttack_t const *weapon, uint32_t area_targets) {
+    edict_t *attacker = shot->owner;
+    uint32_t code = ID_MOON_GLAIVE, rank = G_UnitAbilityLevel(attacker, code);
+    uint32_t total = weapon->maxTargets;
+    if (!rank) { code = ID_MOON_GLAIVER; rank = G_UnitAbilityLevel(attacker, code); }
+    if (!rank) return;
     if (!total) {
-        float const count = S_SpellData(code, level, 1);
-        total = count > 0.0f ? (uint32_t)count : 2;
+        float const count = S_SpellData(code, rank, 1);
+        total = count > 0.0f ? (uint32_t)MIN(count, MAX_BOUNCE_TARGETS) : 2;
     }
-    if (code == ID_MOON_GLAIVE && G_MoonGlaiveResearchLevel(attacker) > 0) total++;
-    total = MIN(total, 8u);
-    if (total <= 1) return;
+    if (total < MAX_BOUNCE_TARGETS && code == ID_MOON_GLAIVE && G_MoonGlaiveResearchLevel(attacker) > 0)
+        total++;
+    if (total <= 1 || weapon->damageLoss >= 1.0f) return;
 
-    range = S_SpellNumber(code, ABILITY_NUMBER_AREA, level);
-    if (range <= 0.0f) range = 400.0f; /* Warcraft stock Moon Glaive bounce radius */
-    loss = profile->damageLoss > 0.0f ? profile->damageLoss : 0.5f;
-    loss = MAX(0.0f, MIN(loss, 1.0f));
-    bounce_damage = (float)damage;
-    visited[0] = current = primary;
+    attackBounce_t *chain = G_AddAttackBounce(shot);
+    chain->limit = MIN(total, MAX_BOUNCE_TARGETS);
+    chain->targets = area_targets ? area_targets : weapon->targetsAllowed;
+    chain->radius = weapon->areaFull;
+    if (!(chain->radius > 0.0f)) chain->radius = S_SpellNumber(code, ABILITY_NUMBER_AREA, rank);
+    /* Rows omitting both radii or using the stock zero loss sentinel. */
+    if (!(chain->radius > 0.0f)) chain->radius = 400.0f;
+    chain->retention = weapon->damageLoss > 0.0f ? 1.0f - weapon->damageLoss : 0.5f;
+    chain->raw_damage = (float)shot->damage;
+}
 
-    for (uint32_t i = 1; i < total; i++) {
-        edict_t *next = NULL;
-        float best_distance = range;
-        bounce_damage *= 1.0f - loss;
-        if (bounce_damage < 1.0f) break;
-        FILTER_EDICTS(other, other != attacker && S_SpellIsAliveTarget(other) &&
-                      S_AttackHitAllowed(attacker, primary, other) &&
-                      S_SpellIsEnemy(attacker, other) &&
-                      !S_UnitIsHiddenFromPlayer(other, attacker->s.player) &&
-                      G_TargetFlagForType(G_UnitTargetType(other)) != WC3_TARGET_FLAG_WARD) {
-            bool seen = false;
-            float const distance = Vector2_distance(&other->s.origin2, &current->s.origin2);
-            FOR_LOOP(j, nvisited) if (other == visited[j]) { seen = true; break; }
-            if (seen || distance > best_distance) continue;
-            /* The secondary target must be legal for the primary weapon.
-             * A zero mask is retained for legacy/custom attack fixtures. */
-            if (profile->targetsAllowed &&
-                !(profile->targetsAllowed & G_TargetFlagForType(G_UnitTargetType(other)))) continue;
-            best_distance = distance;
-            next = other;
+/* Pick the next recipient at contact, not at launch. The arrival point is
+ * authoritative even when the previous non-homing victim has moved away. */
+bool S_MoonGlaiveNext(edict_t *shot, attackBounce_t *chain) {
+    edict_t *attacker = shot->owner, *next = NULL;
+    float best = chain->radius;
+    if (chain->count + 1 >= chain->limit || chain->count >= MAX_BOUNCE_TARGETS - 1) return false;
+    chain->raw_damage *= chain->retention;
+    if (chain->raw_damage < 1.0f) return false;
+    chain->visited[chain->count] = shot->goalentity->s.number;
+    chain->spawned[chain->count++] = shot->missile->target_spawn_time;
+
+    FILTER_EDICTS(other, other != attacker && S_SpellIsAliveTarget(other)) {
+        float const distance = Vector2_distance(&other->s.origin2, &shot->s.origin2);
+        if (distance > best || (next && distance == best)) continue;
+        uint32_t const flag = G_TargetFlagForType(G_UnitTargetType(other));
+        if (flag == WC3_TARGET_FLAG_WARD || !(chain->targets & flag) ||
+            !S_SpellIsEnemy(attacker, other) || S_UnitIsHiddenFromPlayer(other, attacker->s.player) ||
+            (unit_hasstatusstate(other, WC3_STATUS_STATE_ETHEREAL) && shot->missile->attack_type != ATK_MAGIC))
+            continue;
+        bool seen = false;
+        FOR_LOOP(i, chain->count) {
+            if (chain->visited[i] == other->s.number && chain->spawned[i] == other->spawn_time) {
+                seen = true;
+                break;
+            }
         }
-        if (!next) break;
-        visited[nvisited++] = next;
-        T_Damage(next, attacker, (int)bounce_damage);
-        current = next;
+        if (seen) continue;
+        best = distance;
+        next = other;
     }
+    if (!next) return false;
+    shot->goalentity = next;
+    shot->damage = (uint32_t)chain->raw_damage;
+    G_BeginAttackFlight(shot);
+    return true;
 }
 
 /* ---- Slow Poison (Aspo): passive poison on hit --------------------------- */

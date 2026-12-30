@@ -381,7 +381,7 @@ static slkField_t const weapons_schema[] = {
     { "Qfact1",        offsetof(UnitWeapons_t, attack1.factorSmall), STB_SLK_FLOAT },
     { "spillDist1",    offsetof(UnitWeapons_t, attack1.spillDistance), STB_SLK_FLOAT },
     { "spillRadius1",  offsetof(UnitWeapons_t, attack1.spillRadius), STB_SLK_FLOAT },
-    { "splashTargs1",  offsetof(UnitWeapons_t, attack1.areaTargets), STB_SLK_INT   },
+    { "splashTargs1",  offsetof(UnitWeapons_t, attack1.areaTargetsText), STB_SLK_STR },
     { "targCount1",    offsetof(UnitWeapons_t, attack1.maxTargets), STB_SLK_INT   },
     { "targs1",        offsetof(UnitWeapons_t, attack1.targetsAllowedText), STB_SLK_STR   },
     { "weapTp1",       offsetof(UnitWeapons_t, attack1.weaponType), STB_SLK_STR   },
@@ -410,7 +410,7 @@ static slkField_t const weapons_schema[] = {
     { "Qfact2",        offsetof(UnitWeapons_t, attack2.factorSmall), STB_SLK_FLOAT },
     { "spillDist2",    offsetof(UnitWeapons_t, attack2.spillDistance), STB_SLK_FLOAT },
     { "spillRadius2",  offsetof(UnitWeapons_t, attack2.spillRadius), STB_SLK_FLOAT },
-    { "splashTargs2",  offsetof(UnitWeapons_t, attack2.areaTargets), STB_SLK_INT   },
+    { "splashTargs2",  offsetof(UnitWeapons_t, attack2.areaTargetsText), STB_SLK_STR },
     { "targCount2",    offsetof(UnitWeapons_t, attack2.maxTargets), STB_SLK_INT   },
     { "targs2",        offsetof(UnitWeapons_t, attack2.targetsAllowedText), STB_SLK_STR   },
     { "weapTp2",       offsetof(UnitWeapons_t, attack2.weaponType), STB_SLK_STR   },
@@ -855,7 +855,9 @@ static void NormalizeWeaponTargetMasks(UnitWeapons_t *rows, uint32_t count) {
     if (!rows) return;
     FOR_LOOP(i, count) {
         rows[i].attack1.targetsAllowed = (int32_t)ParseWeaponTargetMask(rows[i].attack1.targetsAllowedText);
+        rows[i].attack1.areaTargets = (int32_t)ParseWeaponTargetMask(rows[i].attack1.areaTargetsText);
         rows[i].attack2.targetsAllowed = (int32_t)ParseWeaponTargetMask(rows[i].attack2.targetsAllowedText);
+        rows[i].attack2.areaTargets = (int32_t)ParseWeaponTargetMask(rows[i].attack2.areaTargetsText);
     }
 }
 

@@ -159,7 +159,7 @@ produces the research-start callback.
 **Night Elf Moon Glaive (`Remg`)** is a weapon-chain upgrade rather than a stat modifier.
 The Huntress retains one pre-research bounce and gains a second when the owning
 player completes `Remg`; see [Moon Glaive](moon-glaive.md) for the weapon data,
-research ownership and remaining projectile-presentation limitations.
+research ownership at launch and travel between targets.
 
 ## Runtime stat effects
 

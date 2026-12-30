@@ -235,11 +235,8 @@ void SV_Physics_Toss(edict_t *ent) {
     } else if (G_GetArtillery(ent)) {
         S_ResolveMissileSplashHitWithArrow(attacker, primary, &ent->s.origin2, ent->damage,
             G_GetArtillery(ent), flight->arrow_ability, flight->arrow_level);
-    } else if (primary) {
-        /* Direct missiles retain their unit even when the art flies to a
-         * locked point. Apply current mitigation to the launch-time roll. */
-        int const damage = G_AttackDamageWithType(attacker, primary, ent->damage, flight->attack_type);
-        S_ResolveAttackHitWithArrow(attacker, primary, damage, flight->arrow_ability, flight->arrow_level);
+    } else if (primary && S_ResolveDirectMissileHit(ent)) {
+        return;
     }
     if (!G_StartProjectileDeathPresentation(ent)) G_FreeEdict(ent);
 }

@@ -11459,6 +11459,31 @@ TEST(wc3_spell, poison_dataa_ticks_through_entity_scheduler_and_preserves_same_s
     G_SetSLKRows("AbilityData", old); free_slk_rows(rows);
 }
 
+/* Exercise the weapon damage point, then advance only its missile so
+ * repeated research checks never run another automatic attack. */
+static void fire_test_glaive(edict_t *source, edict_t *primary, int roll) {
+    unitAttack_t *weapon = &source->unit_state->attack1;
+    weapon->weapon = WPN_MBOUNCE;
+    if (!weapon->type) weapon->type = ATK_CHAOS;
+    weapon->targetsAllowed = WC3_TARGET_FLAG_GROUND;
+    weapon->damageBase = roll;
+    if (!weapon->range) weapon->range = 225;
+    weapon->damagePoint = 0.1f;
+    weapon->projectile.speed = 900;
+    source->goalentity = primary;
+    source->unit_state->attack_target_spawn_time = primary->spawn_time;
+    attack_ranged(source);
+    source->wait = 0.01f;
+    source->currentmove->think(source);
+    FILTER_EDICTS(shot, shot->owner == source && shot->movetype == MOVETYPE_FLYMISSILE) {
+        for (int tick = 0; tick < 20 && shot->inuse && shot->movetype == MOVETYPE_FLYMISSILE; tick++)
+            G_RunEntity(shot);
+        T_ASSERT(!shot->inuse || shot->movetype != MOVETYPE_FLYMISSILE);
+        return;
+    }
+    T_ASSERT(false && "Moon Glaive did not launch");
+}
+
 TEST(wc3_spell, ethereal_secondary_targets_reject_physical_attacks) {
     const char slk[] =
         "ID;PWXL;N;EBB;Y4;X4\n"
@@ -11469,7 +11494,7 @@ TEST(wc3_spell, ethereal_secondary_targets_reject_physical_attacks) {
     slkTestData_t *rows = parse_slk_string(slk), *old = G_SetSLKRows("AbilityData", rows);
     uint32_t codes[] = { MAKEFOURCC('A','m','g','l'), MAKEFOURCC('A','N','c','a'), MAKEFOURCC('A','s','t','h') };
     FOR_LOOP(i, 3) {
-        edict_t *attacker = make_hero(MAKEFOURCC('e','h','u','n'), 300, 0, 0, 0);
+        edict_t *attacker = make_hero(MAKEFOURCC('e','s','e','n'), 300, 0, 0, 0);
         edict_t *primary = alloc_test_unit(MAKEFOURCC('h','f','o','o'), 50, 0);
         edict_t *nearby = alloc_test_unit(MAKEFOURCC('h','f','o','o'), 60, 0);
         attacker->s.player = 0; primary->s.player = nearby->s.player = 1;
@@ -11481,6 +11506,7 @@ TEST(wc3_spell, ethereal_secondary_targets_reject_physical_attacks) {
         attacker->unit_state->attack2.type = ATK_MAGIC;
         attacker->unit_state->attack2.targetsAllowed = G_TargetFlagForType(TARG_GROUND);
         attacker->unit_state->attack1.areaFull = attacker->unit_state->attack1.areaMedium = attacker->unit_state->attack1.areaSmall = 200;
+        primary->unit_state->defense_type = nearby->unit_state->defense_type = 7;
         primary->svflags |= SVF_MONSTER; nearby->svflags |= SVF_MONSTER;
         primary->targtype = nearby->targtype = TARG_GROUND;
         ((mapInfo_t *)level.mapinfo)->players[0].playerType = kPlayerTypeHuman;
@@ -11492,18 +11518,23 @@ TEST(wc3_spell, ethereal_secondary_targets_reject_physical_attacks) {
         heroabilitystatus_t *slot = S_SpellApplyTimedStatus(nearby, "BHbn", 1, 10);
         T_NOT_NULL(slot);
         T_ASSERT(unit_hasstatusstate(nearby, WC3_STATUS_STATE_ETHEREAL));
-        S_ResolveAttackHit(attacker, primary, 50);
+        if (i == 0) fire_test_glaive(attacker, primary, 50);
+        else S_ResolveAttackHit(attacker, primary, 50);
         T_FEQ(primary->health.value, 450, 0.001f);
         T_FEQ(nearby->health.value, 500, 0.001f);
         unit_expirestatus(nearby, slot);
-        S_ResolveAttackHit(attacker, primary, 50);
+        if (i == 0) fire_test_glaive(attacker, primary, 50);
+        else S_ResolveAttackHit(attacker, primary, 50);
         T_FEQ(primary->health.value, 400, 0.001f);
         T_FEQ(nearby->health.value, i == 0 ? 475 : (i == 1 ? 480 : 450), 0.001f);
         T_NOT_NULL(S_SpellApplyTimedStatus(nearby, "BHbn", 1, 10));
         attacker->unit_state->attack1.type = ATK_MAGIC;
-        S_ResolveAttackHit(attacker, primary, 50);
+        if (i == 0) fire_test_glaive(attacker, primary, 50);
+        else S_ResolveAttackHit(attacker, primary, 50);
         T_FEQ(primary->health.value, 350, 0.001f);
-        T_FEQ(nearby->health.value, i == 0 ? 450 : (i == 1 ? 460 : 400), 0.001f);
+        /* A magic bounce applies Ethereal once to the reduced roll (25 x 1.66).
+         * Cleave and Human splash still copy already mitigated damage. */
+        T_FEQ(nearby->health.value, i == 0 ? 434 : (i == 1 ? 460 : 400), 0.001f);
     }
     G_SetSLKRows("AbilityData", old); free_slk_rows(rows);
 }
@@ -11514,7 +11545,7 @@ TEST(wc3_spell, moon_glaive_bounces_attack_to_nearby_enemy) {
 		"C;Y1;X1;K\"alias\"\nC;Y1;X2;K\"code\"\nC;Y1;X3;K\"DataA1\"\nC;Y1;X4;K\"Area1\"\n"
 		"C;Y2;X1;K\"Amgl\"\nC;Y2;X2;K\"Amgl\"\nC;Y2;X3;K\"2\"\nC;Y2;X4;K\"200\"\nE\n";
 	slkTestData_t *rows = parse_slk_string(slk), *old = G_SetSLKRows("AbilityData", rows);
-	edict_t *attacker = make_hero(MAKEFOURCC('e','h','u','n'), 300, 0, 0, 0);
+	edict_t *attacker = make_hero(MAKEFOURCC('e','s','e','n'), 300, 0, 0, 0);
 	edict_t *primary = alloc_test_unit(MAKEFOURCC('h','f','o','o'), 50, 0);
 	edict_t *nearby = alloc_test_unit(MAKEFOURCC('h','f','o','o'), 50, 0);
 	edict_t *far_away = alloc_test_unit(MAKEFOURCC('h','f','o','o'), 50, 0);
@@ -11533,7 +11564,7 @@ TEST(wc3_spell, moon_glaive_bounces_attack_to_nearby_enemy) {
 	nearby->s.origin2.x = 50; nearby->s.origin2.y = 0;
 	far_away->s.origin2.x = 5000; far_away->s.origin2.y = 0;
 	attacker->unit_state->ranks[0] = MAKE(heroability_t, .code = MAKEFOURCC('A','m','g','l'), .level = 1);
-	S_MoonGlaiveAttack(attacker, primary, 50);
+	fire_test_glaive(attacker, primary, 50);
 	T_FEQ(nearby->health.value, 475.0f, 0.001f);
 	T_FEQ(far_away->health.value, 500.0f, 0.001f);
 	G_SetSLKRows("AbilityData", old); free_slk_rows(rows);
@@ -11546,7 +11577,7 @@ TEST(wc3_spell, moon_glaive_stock_zeros_bounce_inside_attack_range) {
 		"C;Y1;X1;K\"alias\"\nC;Y1;X2;K\"code\"\n"
 		"C;Y2;X1;K\"Amgl\"\nC;Y2;X2;K\"Amgl\"\nE\n";
 	slkTestData_t *rows = parse_slk_string(slk), *old = G_SetSLKRows("AbilityData", rows);
-	edict_t *attacker = make_hero(MAKEFOURCC('e','h','u','n'), 300, 0, 0, 0);
+	edict_t *attacker = make_hero(MAKEFOURCC('e','s','e','n'), 300, 0, 0, 0);
 	edict_t *primary = alloc_test_unit(MAKEFOURCC('h','f','o','o'), 50, 0);
 	edict_t *nearby = alloc_test_unit(MAKEFOURCC('h','f','o','o'), 50, 0);
 	edict_t *far_away = alloc_test_unit(MAKEFOURCC('h','f','o','o'), 50, 0);
@@ -11565,7 +11596,7 @@ TEST(wc3_spell, moon_glaive_stock_zeros_bounce_inside_attack_range) {
 	far_away->s.origin2.x = 5000; far_away->s.origin2.y = 0;
 	attacker->unit_state->attack1.range = 200;
 	attacker->unit_state->ranks[0] = MAKE(heroability_t, .code = MAKEFOURCC('A','m','g','l'), .level = 1);
-	S_MoonGlaiveAttack(attacker, primary, 50);
+	fire_test_glaive(attacker, primary, 50);
 	T_FEQ(nearby->health.value, 475.0f, 0.001f);
 	T_FEQ(far_away->health.value, 500.0f, 0.001f);
 	G_SetSLKRows("AbilityData", old); free_slk_rows(rows);
@@ -11575,7 +11606,7 @@ TEST(wc3_spell, moon_glaive_stock_zeros_bounce_inside_attack_range) {
  * has Amgl. UnitBalance Upgrades Used and player tech ownership are required. */
 TEST(wc3_spell, moon_glaive_research_grants_and_revokes_second_bounce) {
     UnitBalance_t huntress_balance = { .upgrades = "Remg" };
-    edict_t *huntress = make_hero(MAKEFOURCC('e','h','u','n'), 500, 0, 0, 0);
+    edict_t *huntress = make_hero(MAKEFOURCC('e','s','e','n'), 500, 0, 0, 0);
     edict_t *primary = alloc_test_unit(MAKEFOURCC('h','f','o','o'), 0, 0);
     edict_t *first = alloc_test_unit(MAKEFOURCC('h','f','o','o'), 120, 0);
     edict_t *second = alloc_test_unit(MAKEFOURCC('h','f','o','o'), 240, 0);
@@ -11598,7 +11629,7 @@ TEST(wc3_spell, moon_glaive_research_grants_and_revokes_second_bounce) {
         targets[i]->health.value = targets[i]->health.max_value = 500;
     }
     /* Before research, attack 50 -> primary, first bounce 25. */
-    S_MoonGlaiveAttack(huntress, primary, 50);
+    fire_test_glaive(huntress, primary, 50);
     T_FEQ(first->health.value, 475, 0.001f);
     T_FEQ(second->health.value, 500, 0.001f);
     T_FEQ(out_of_range->health.value, 500, 0.001f);
@@ -11606,7 +11637,7 @@ TEST(wc3_spell, moon_glaive_research_grants_and_revokes_second_bounce) {
     G_SetPlayerTechResearched(&game.clients[0], MAKEFOURCC('R','e','m','g'), 1);
     T_EQ(G_MoonGlaiveResearchLevel(huntress), 1);
     first->health.value = second->health.value = 500;
-    S_MoonGlaiveAttack(huntress, primary, 50);
+    fire_test_glaive(huntress, primary, 50);
     T_FEQ(first->health.value, 475, 0.001f);
     T_FEQ(second->health.value, 488, 0.001f); /* floor(50 * 0.5 * 0.5) */
     T_FEQ(out_of_range->health.value, 500, 0.001f);
@@ -11614,7 +11645,7 @@ TEST(wc3_spell, moon_glaive_research_grants_and_revokes_second_bounce) {
     G_SetPlayerTechResearched(&game.clients[0], MAKEFOURCC('R','e','m','g'), 0);
     T_EQ(G_MoonGlaiveResearchLevel(huntress), 0);
     first->health.value = second->health.value = 500;
-    S_MoonGlaiveAttack(huntress, primary, 50);
+    fire_test_glaive(huntress, primary, 50);
     T_FEQ(first->health.value, 475, 0.001f);
     T_FEQ(second->health.value, 500, 0.001f);
 }
@@ -11623,7 +11654,7 @@ TEST(wc3_spell, moon_glaive_research_grants_and_revokes_second_bounce) {
  * Upgrades Used entry. An authored utc1=1 means no bounce before research. */
 TEST(wc3_spell, moon_glaive_custom_targets_and_no_research_variant) {
     UnitBalance_t huntress_balance = { .upgrades = "Remg" };
-    edict_t *huntress = make_hero(MAKEFOURCC('e','h','u','n'), 500, 0, 0, 0);
+    edict_t *huntress = make_hero(MAKEFOURCC('e','s','e','n'), 500, 0, 0, 0);
     edict_t *primary = alloc_test_unit(MAKEFOURCC('h','f','o','o'), 0, 0);
     edict_t *secondary = alloc_test_unit(MAKEFOURCC('h','f','o','o'), 50, 0);
     huntress->data.UnitBalance = &huntress_balance;
@@ -11634,18 +11665,19 @@ TEST(wc3_spell, moon_glaive_custom_targets_and_no_research_variant) {
     ((mapInfo_t *)level.mapinfo)->players[0].playerType = kPlayerTypeHuman;
     ((mapInfo_t *)level.mapinfo)->players[1].playerType = kPlayerTypeHuman;
     memset(level.alliances, 0, sizeof(level.alliances));
+    primary->health.value = primary->health.max_value = 500;
     secondary->health.value = secondary->health.max_value = 500;
     huntress->unit_state->attack1.maxTargets = 1;
     huntress->unit_state->attack1.damageLoss = 0.25f;
     huntress->unit_state->ranks[0] = MAKE(heroability_t, .code = MAKEFOURCC('A','m','g','l'), .level = 1);
-    S_MoonGlaiveAttack(huntress, primary, 40);
+    fire_test_glaive(huntress, primary, 40);
     T_FEQ(secondary->health.value, 500, 0.001f);
     G_SetPlayerTechResearched(&game.clients[0], MAKEFOURCC('R','e','m','g'), 1);
-    S_MoonGlaiveAttack(huntress, primary, 40);
+    fire_test_glaive(huntress, primary, 40);
     T_FEQ(secondary->health.value, 470, 0.001f); /* 25% lost */
     huntress->unit_state->ranks[0].code = MAKEFOURCC('A','m','g','r');
     secondary->health.value = 500;
-    S_MoonGlaiveAttack(huntress, primary, 40);
+    fire_test_glaive(huntress, primary, 40);
     T_FEQ(secondary->health.value, 500, 0.001f); /* Amgr ignores Remg */
     G_SetPlayerTechResearched(&game.clients[0], MAKEFOURCC('R','e','m','g'), 0);
 }

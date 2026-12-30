@@ -3312,11 +3312,141 @@ static edict_t *flight_launch(UnitProfile_t const *profile, weaponType_t weapon,
     slot->projectile.speed = 1000;
     slot->projectile.arc = profile->attack[second].arc;
     slot->projectile.model = G_RegisterModel("TestUI\\Models\\anim_projectile.mdx");
+    if (weapon == WPN_MBOUNCE) {
+        source->unit_state->ranks[0] = MAKE(heroability_t, .code = MAKEFOURCC('A','m','g','l'), .level = 1);
+        slot->areaFull = 350;
+        slot->maxTargets = 3;
+        slot->damageLoss = 0.25f;
+        if (second) {
+            static UnitWeapons_t const weapons = {
+                .attacksEnabled = 3, .attack2.areaTargets = WC3_TARGET_FLAG_GROUND
+            };
+            slot->targetsAllowed |= WC3_TARGET_FLAG_AIR;
+            source->data.UnitWeapons = &weapons;
+        }
+    }
     attack_ranged(source);
     source->wait = 0.01f;
     source->currentmove->think(source);
     FILTER_EDICTS(ent, ent->owner == source && ent->movetype == MOVETYPE_FLYMISSILE) return ent;
     return NULL;
+}
+
+static edict_t *bounce_victim(float x, float y) {
+    edict_t *unit = alloc_test_unit(MAKEFOURCC('h','f','o','o'), x, y);
+    unit->s.player = 1;
+    unit->svflags |= SVF_MONSTER;
+    unit->targtype = TARG_GROUND;
+    unit->health.value = unit->health.max_value = 500;
+    unit->unit_state->defense_type = 7;
+    unit->s.origin.z = 80 - G_UnitImpactZ(unit->class_id);
+    return unit;
+}
+
+TEST(wc3_combat, bounce_separate_flights_recheck_armor_and_resume_after_save) {
+    UnitProfile_t profile = { .attack = {{ .arc = 0.25f, .homing = true }} };
+    cstring_t path = Test_TempPath("wc3-bounce.bin");
+    edict_t *shot = flight_launch(&profile, WPN_MBOUNCE, false);
+    T_NOT_NULL(shot);
+    if (!shot) return;
+    edict_t *a = shot->goalentity, *b = bounce_victim(600, 0), *c = bounce_victim(900, 0);
+    a->unit_state->armor_value = 10;
+    FOR_LOOP(i, 4) { level.time += FRAMETIME; G_RunEntities(); }
+    T_FEQ(a->health.value, 438, 0.001f);
+    T_FEQ(b->health.value, 500, 0.001f);
+    T_FEQ(c->health.value, 500, 0.001f);
+    T_ASSERT(shot->inuse && shot->goalentity == b);
+    if (!shot->inuse || shot->goalentity != b) return;
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.x, 500, 0.001f);
+    T_FEQ(shot->s.origin.z, 130, 0.001f);
+    T_ASSERT(WriteGame(path));
+    G_RunEntity(shot);
+    T_ASSERT(ReadGame(path));
+    remove(path);
+    b->unit_state->armor_value = 10;
+    G_RunEntity(shot);
+    /* The second target takes floor(75 / 1.6). The previous target is
+     * closer than c but was already hit, even across the mid-flight save. */
+    T_FEQ(b->health.value, 454, 0.001f);
+    T_ASSERT(shot->goalentity == c);
+    T_FEQ(c->health.value, 500, 0.001f);
+    FOR_LOOP(i, 3) G_RunEntity(shot);
+    T_FEQ(a->health.value, 438, 0.001f);
+    T_FEQ(c->health.value, 444, 0.001f);
+    T_ASSERT(shot->aiflags & AI_PROJECTILE_DEATH_PRESENTATION);
+}
+
+TEST(wc3_combat, bounce_second_weapon_tracks_turn_and_chooses_next_at_contact) {
+    UnitProfile_t profile = { .attack = {{0}, { .arc = 0.1f, .homing = true }} };
+    edict_t *shot = flight_launch(&profile, WPN_MBOUNCE, true);
+    T_NOT_NULL(shot);
+    if (!shot) return;
+    edict_t *b = bounce_victim(600, 0), *c = bounce_victim(1100, 0);
+    edict_t *far = bounce_victim(500, 560);
+    edict_t *air = bounce_victim(480, 0);
+    air->targtype = TARG_AIR; /* valid direct target, excluded by splashTargs2 */
+    shot->owner->unit_state->attack2.maxTargets = 1;
+    shot->owner->unit_state->attack2.damageLoss = 1;
+    shot->owner->unit_state->attack2.areaFull = 1;
+    FOR_LOOP(i, 4) G_RunEntity(shot);
+    T_ASSERT(shot->goalentity == b);
+    if (shot->goalentity != b) return;
+    G_RunEntity(shot);
+    b->s.origin2 = MAKE(vec2_t, 500, 200);
+    c->s.origin2 = MAKE(vec2_t, 800, 200);
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.y, 100, 0.001f);
+    T_FEQ(b->health.value, 500, 0.001f);
+    G_RunEntity(shot);
+    T_FEQ(b->health.value, 425, 0.001f);
+    T_ASSERT(shot->goalentity == c);
+    FOR_LOOP(i, 3) G_RunEntity(shot);
+    T_FEQ(c->health.value, 444, 0.001f);
+    T_FEQ(far->health.value, 500, 0.001f);
+    T_FEQ(air->health.value, 500, 0.001f);
+}
+
+TEST(wc3_combat, bounce_blocked_impact_ends_chain_without_dealing_later_hits) {
+    UnitProfile_t profile = {0};
+    FOR_LOOP(block, 2) {
+        edict_t *shot = flight_launch(&profile, WPN_MBOUNCE, false);
+        T_NOT_NULL(shot);
+        if (!shot) return;
+        edict_t *a = shot->goalentity, *b = bounce_victim(600, 0), *c = bounce_victim(850, 0);
+        if (!block) G_SetUnitFlag(a, UNIT_FLAG_INVULNERABLE, true);
+        FOR_LOOP(i, 4) G_RunEntity(shot);
+        if (block) {
+            T_ASSERT(shot->goalentity == b);
+            G_SetUnitFlag(b, UNIT_FLAG_INVULNERABLE, true);
+            G_RunEntity(shot);
+            G_RunEntity(shot);
+        }
+        T_ASSERT(shot->aiflags & AI_PROJECTILE_DEATH_PRESENTATION);
+        T_FEQ(a->health.value, block ? 400 : 500, 0.001f);
+        T_FEQ(b->health.value, 500, 0.001f);
+        T_FEQ(c->health.value, 500, 0.001f);
+    }
+}
+
+TEST(wc3_combat, bounce_locked_leg_rejects_recycled_target) {
+    UnitProfile_t profile = {0};
+    edict_t *shot = flight_launch(&profile, WPN_MBOUNCE, false);
+    T_NOT_NULL(shot);
+    if (!shot) return;
+    edict_t *b = bounce_victim(600, 0), *c = bounce_victim(850, 0);
+    FOR_LOOP(i, 4) G_RunEntity(shot);
+    T_ASSERT(shot->goalentity == b);
+    if (shot->goalentity != b) return;
+    b->s.origin.y = 200;
+    b->spawn_time++;
+    G_RunEntity(shot);
+    G_RunEntity(shot);
+    T_FEQ(shot->s.origin.x, 600, 0.001f);
+    T_FEQ(shot->s.origin.y, 0, 0.001f);
+    T_FEQ(b->health.value, 500, 0.001f);
+    T_FEQ(c->health.value, 500, 0.001f);
+    T_ASSERT(shot->aiflags & AI_PROJECTILE_DEATH_PRESENTATION);
 }
 
 TEST(wc3_combat, flight_arc_keeps_horizontal_speed_and_hits_on_exact_frame) {

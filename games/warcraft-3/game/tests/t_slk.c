@@ -2284,9 +2284,11 @@ TEST(wc3_slk, unit_weapon_target_lists_decode_to_targetflag_mask) {
         "C;Y1;X1;K\"unitWeapID\"\n"
         "C;Y1;X2;K\"targs1\"\n"
         "C;Y1;X3;K\"targs2\"\n"
+        "C;Y1;X4;K\"splashTargs1\"\nC;Y1;X5;K\"splashTargs2\"\n"
         "C;Y2;X1;K\"hfoo\"\n"
         "C;Y2;X2;K\"ground,structure,debris,item,ward\"\n"
         "C;Y2;X3;K\"air,bridge\"\n"
+        "C;Y2;X4;K\"ground,structure,debris,enemy\"\nC;Y2;X5;K\"4\"\n"
         "E\n";
     slkTestData_t *rows = parse_slk_string(slk);
     slkTestData_t *saved = G_SetSLKRows("UnitWeapons", rows);
@@ -2294,6 +2296,9 @@ TEST(wc3_slk, unit_weapon_target_lists_decode_to_targetflag_mask) {
     T_EQ(g_UnitWeaponsCount, 1);
     T_EQ(g_UnitWeapons[0].attack1.targetsAllowed, 2u | 8u | 16u | 32u | 256u);
     T_EQ(g_UnitWeapons[0].attack2.targetsAllowed, 4u | 1024u);
+
+    T_EQ(g_UnitWeapons[0].attack1.areaTargets, 2u | 8u | 256u);
+    T_EQ(g_UnitWeapons[0].attack2.areaTargets, 4u);
 
     G_SetSLKRows("UnitWeapons", saved);
     free_slk_rows(rows);

@@ -180,7 +180,8 @@ static uint32_t const save_commit = MAKEFOURCC('W', '3', 'O', 'K');
 /* Browser version 16 saves per-owner melee exposure (native 156). */
 /* Version 17 saves authored projectile and pulse progress. */
 /* Version 18 preserves attack missile aim, target identity and arc progress. */
-static uint32_t const save_version = 18;
+/* Version 19 saves active weapon bounce chains. */
+static uint32_t const save_version = 19;
 #else
 /* Version 137 appends Stampede channel, beast and blast callbacks to the save roster. */
 /* Version 138 registers the Lava Spawn split controller callback. */
@@ -203,7 +204,8 @@ static uint32_t const save_version = 18;
 /* Version 156 persists CripplePlayer recipients independently of alliances. */
 /* Version 157 saves authored projectile and pulse progress. */
 /* Version 158 preserves attack missile aim, target identity and arc progress. */
-static uint32_t const save_version = 158;
+/* Version 159 saves active weapon bounce chains. */
+static uint32_t const save_version = 159;
 
 #endif
 
@@ -713,6 +715,15 @@ static field_t const unit_attack_fields[] = {
 
 static field_t const unit_info_fields[] = {
     TF(unitInfo_t, PropWindow, F_FLOAT),
+    { NULL, 0, 0, 0, 0, 0 }
+};
+
+static field_t const attack_bounce_fields[] = {
+    TF(attackBounce_t, limit, F_INT), TF(attackBounce_t, count, F_INT),
+    TF(attackBounce_t, targets, F_INT), TF(attackBounce_t, radius, F_FLOAT),
+    TF(attackBounce_t, retention, F_FLOAT), TF(attackBounce_t, raw_damage, F_FLOAT),
+    TFC(attackBounce_t, visited, F_INT, MAX_BOUNCE_TARGETS, count),
+    TFC(attackBounce_t, spawned, F_INT, MAX_BOUNCE_TARGETS, count),
     { NULL, 0, 0, 0, 0, 0 }
 };
 

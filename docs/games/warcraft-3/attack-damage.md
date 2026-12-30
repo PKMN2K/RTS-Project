@@ -24,11 +24,10 @@ unit object data
 
 Melee resolves the target-facing stages at the damage point. Missile attacks roll damage and snapshot the selected attack type at launch, then apply that type against the target's current defense and armor at impact. Thus in-flight target defense/armor changes affect the hit while a target morph or later attacker order cannot replace the launched attack slot. Before that normal impact path, a basic missile may be consumed or retargeted by the Defend projectile reaction. Spell missiles provide their own `currentmove/endfunc` and do not enter this physical-attack/Defend-missile branch.
 
-`WPN_MBOUNCE` now shares the ordinary physical missile launch path. After
-a successful primary impact, the Night Elf Moon Glaive passive chains to
-additional targets with damage loss and an extra `Remg`-researched bounce.
-Secondary bounce damage currently resolves immediately at impact rather than
-travelling between targets; see [Moon Glaive](moon-glaive.md).
+`WPN_MBOUNCE` carries the same projectile between victims. Every successful
+impact can start another flight from the landing point. The selected weapon
+and research level are captured at launch. Each victim gets its own defense
+and armor calculation. See [Moon Glaive](moon-glaive.md).
 
 `WPN_ARTILLERY` shares the physical projectile launch path instead of falling through the melee resolver. The unit-level authored `minRange` is a real dead zone: a mobile attacker backs away until the target is outside it, while a holding/immobile attacker cannot fire. At the attack damage point an artillery unit target is converted to a fixed point, matching Warsmash's `CBehaviorAttack`: the missile flies to that snapshot even if the original unit moves afterward. The projectile snapshots its attack type, splash bands, factors, and matching `splashTargs` mask at launch, so later orders or target selection cannot change impact behavior. Impact then applies those values around the fixed point. If the original unit target is still inside the blast, it retains the ordinary primary-hit pipeline; secondary victims (and all victims of Attack Ground, which has no primary unit) receive physical splash damage without duplicating primary-only orb/lifesteal/cleave behavior. `CmdAttackGround` uses the same point-target projectile/splash path and is exposed only for the implemented `WPN_ARTILLERY` class. Attack Ground approach/retreat steps consult Move-owned `S_UnitCanTranslate` (immobile, Cyclone, Roots, Ensnare, Purge pause) every tick: a locked unit holds its firing point without translating or cancelling, and still fires in-range points.
 
@@ -120,7 +119,7 @@ For each `unitAttack_t`:
 - `temporaryDamageBonus`: item/temporary modifier added to each roll but not folded into the base range.
 - `cooldown`, `damagePoint`, `backswingPoint`: attack-cycle timing.
 - `range`, `rangeBuffer`: true weapon range and cooldown-only movement hysteresis.
-- splash metadata (`Farea`/`Harea`/`Qarea`, `Hfact`/`Qfact`, `splashTargs`) is consumed by fixed `WPN_ARTILLERY` and unit-targeted `WPN_MSPLASH` paths; `WPN_MBOUNCE` chains secondary hits immediately and currently lacks secondary missile presentation, while line attacks remain a gap.
+- `Farea` and `splashTargs` control the bounce search and splash profiles. Both slots decode comma-separated target classes and numeric masks via `ParseWeaponTargetMask`. Treating the SLK lists as integers previously discarded the classes. Artillery and missile splash also use the remaining damage bands. Side and visibility rules belong to each resolver.
 
 ### Attack facing and weapon changes
 
@@ -192,11 +191,12 @@ instead of only base `AEev`/`AHbh`. Critical Strike keeps its explicit
 `ACct` fallback. Tests use 0/100 chances; low-percentage rolls are not
 asserted probabilistically.
 
-`S_AttackHitAllowed(attacker, primary, victim)` applies the Ethereal gate to primary hits, Moon Glaive bounce candidates,
-Cleave victims, and Human weapon splash victims. Secondary effects carry the weapon selected for the primary target;
-do not select a different magic weapon for an Ethereal secondary victim. These effects already receive mitigated primary damage,
-so calling `G_AttackDamage` again would apply armor/type scaling twice. Keep the gate out of untyped `T_Damage`, which also serves
-direct/scripted damage. Artillery splash already resolves each victim through `attack_damage_type` with its snapshotted attack type.
+`S_AttackHitAllowed` applies the Ethereal gate to primary hits, Cleave and
+Human weapon splash. Cleave and Human splash copy mitigated damage. Moon
+Glaive checks the launched attack type when selecting the next enemy.
+Like artillery, it resolves each victim's mitigation at contact. A magic
+bounce against an Ethereal victim receives the magic bonus once. A physical
+bounce cannot borrow a magic weapon from the attacker's other slot.
 `wc3_spell.ethereal_secondary_targets_reject_physical_attacks` covers all three secondary paths, status removal restoring physical
 damage, and a magic primary weapon accepting Ethereal victims. It runs with both Classic and TFT fixtures.
 
@@ -401,7 +401,7 @@ The current implementation intentionally does not invent the larger Warsmash com
 - low-ground miss and target evasion;
 - target damage-taken and final-damage listeners;
 - generic distinction between attack type and damage type / numeric-armor bypass;
-- `MSPLASH`, `MBOUNCE`, `MLINE`/`ALINE` damage behavior; `ARTILLERY` now has projectile/min-range/three-band splash, damage-point target snapshotting, and Attack Ground gameplay. `ALINE` still needs its distinct line-damage implementation before sharing the Attack Ground command;
+- travelling line-weapon follow-through after the primary impact and retail comparison of special weapon cases.
 - both Attack 1 and Attack 2 target masks participate in ordinary unit target validation; the selected compatible profile drives the shared attack path. Full retail weapon-selection priorities and special weapon classes remain separate gaps;
 - separate Hero base-vs-bonus attributes for Warsmash-exact green primary-stat damage;
 - seeded combat RNG independent from unrelated `rand()` consumers;

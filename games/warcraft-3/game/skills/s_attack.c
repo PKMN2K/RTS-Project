@@ -386,6 +386,8 @@ void fire_rocket(edict_t *ent, rocketDesc_t const *desc) {
     }
     rocket->owner = ent;
     rocket->movetype = MOVETYPE_FLYMISSILE;
+    if (desc->attack && desc->attack->weapon == WPN_MBOUNCE && !G_GetArtillery(rocket))
+        S_MoonGlaiveLaunch(rocket, desc->attack, desc->area_targets);
     G_BeginAttackFlight(rocket);
     G_StartProjectilePresentation(rocket);
 //    rocket->clipmask = MASK_SHOT;
@@ -757,15 +759,15 @@ static abilityAliasRef_t item_bash_ability(edict_t *attacker) {
     return result;
 }
 
-void S_ResolveAttackHitWithArrow(edict_t *attacker, edict_t *target, int damage,
+bool S_ResolveAttackHitWithArrow(edict_t *attacker, edict_t *target, int damage,
                                  uint32_t arrow_code, uint32_t arrow_level) {
     float const initial_health = target ? target->health.value : 0.0f;
     /* A missile can reach a corpse after another hit has killed its target.
      * Such a hit must not produce a second Dark Minion. */
     if (!attacker || !target || M_IsDead(target) ||
-        !S_AttackHitAllowed(attacker, target, target)) return;
-    if (S_EvasionRoll(target) || S_BrewmasterHazeMiss(attacker)) return;
-    { float const miss = S_CurseMissChance(attacker); if (miss > 0.0f && (float)(rand() % 100) < miss * 100.0f) return; }
+        !S_AttackHitAllowed(attacker, target, target)) return false;
+    if (S_EvasionRoll(target) || S_BrewmasterHazeMiss(attacker)) return false;
+    { float const miss = S_CurseMissChance(attacker); if (miss > 0.0f && (float)(rand() % 100) < miss * 100.0f) return false; }
     S_HumanBreakInvisibility(attacker);
     S_PermanentInvisibilityReveal(attacker);
     damage = S_CriticalStrikeDamage(attacker, damage);
@@ -782,7 +784,7 @@ void S_ResolveAttackHitWithArrow(edict_t *attacker, edict_t *target, int damage,
                                          + unit_status_modifier_total(attacker, WC3_STATUS_MOD_ATTACK_DAMAGE_PERCENT)
                                          - S_SoulBurnDamageReduction(attacker)));
     damage = S_HumanAttackDamage(attacker, target, damage);
-    if (damage <= 0) return;
+    if (damage <= 0) return false;
     { abilityAliasRef_t bash = S_ResolveAbilityAlias(attacker, MAKEFOURCC('A', 'H', 'b', 'h'));
     if (!bash.alias) bash = item_bash_ability(attacker);
     if (bash.alias && bash.level && (float)(rand() % 100) < S_SpellData(bash.alias, bash.level, 1)) {
@@ -793,14 +795,14 @@ void S_ResolveAttackHitWithArrow(edict_t *attacker, edict_t *target, int damage,
     S_UnitStatusAbilityEvent(attacker, A_ATTACK_LANDED, NULL);
     damage = S_PossessionDamageTaken(target, damage);
     damage = S_HardenedSkinDamage(target, damage);
-    if (damage <= 0) return;
+    if (damage <= 0) return false;
     G_WC3_AttackAlert(target, attacker);
     G_PlayCombatImpactSound(attacker, target);
     /* No procs or Lava Spawn replication on invulnerable/fully shielded hits. */
-    if (!T_DamageInternal(target, attacker, damage, true, arrow_code, arrow_level)) return;
+    if (!T_DamageInternal(target, attacker, damage, true, arrow_code, arrow_level)) return false;
     attack_lightning_effect(attacker, target);
     if (attacker->inuse && !M_IsDead(attacker)) S_LavaSpawnAttackHit(attacker);
-    if (!attacker->inuse || !target->inuse) return;
+    if (!attacker->inuse || !target->inuse) return false;
     if (target->inuse && G_UnitIsStructure(target) && S_SpellIsEnemy(attacker, target) &&
         target->health.value < initial_health) {
         static uint32_t const ability = MAKEFOURCC('A','f','r','z');
@@ -846,7 +848,6 @@ void S_ResolveAttackHitWithArrow(edict_t *attacker, edict_t *target, int damage,
             T_Damage(other, attacker, (int)MAX(1.0f, damage * fraction));
         }
     } }
-    S_MoonGlaiveAttack(attacker, target, damage);
     S_SlowPoisonOnHit(attacker, target);
     S_OrbOnHit(attacker, target);
     S_PoisonOnHit(attacker, target);
@@ -876,6 +877,27 @@ void S_ResolveAttackHitWithArrow(edict_t *attacker, edict_t *target, int damage,
                 S_SpellDamage(attacker, target, (int)barricades);
         }
     }
+    return true;
+}
+
+/* Returning true keeps this same missile in flight for another leg. Only
+ * the first victim can trigger attack passives and consume arrow effects. */
+bool S_ResolveDirectMissileHit(edict_t *shot) {
+    edict_t *attacker = shot->owner, *target = shot->goalentity;
+    attackMissile_t const *flight = shot->missile;
+    attackBounce_t *chain = G_GetAttackBounce(shot);
+    int const damage = G_AttackDamageWithType(attacker, target, shot->damage, flight->attack_type);
+
+    if (chain && chain->count) {
+        if (!flight->reflected && !S_SpellIsEnemy(attacker, target)) return false;
+        if (!T_DamageInternal(target, attacker, damage, false, 0, 0)) return false;
+    } else if (!S_ResolveAttackHitWithArrow(attacker, target, damage, flight->arrow_ability, flight->arrow_level)) {
+        return false;
+    }
+    /* Damage callbacks may remove or replace either unit. */
+    return chain && !flight->reflected && attacker->inuse && attacker->spawn_time == flight->owner_spawn_time &&
+           target->inuse && target->spawn_time == flight->target_spawn_time && S_MoonGlaiveNext(shot, chain);
+
 }
 
 void S_ResolveAttackHit(edict_t *attacker, edict_t *target, int damage) {

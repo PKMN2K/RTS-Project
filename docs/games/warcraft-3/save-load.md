@@ -1373,7 +1373,7 @@ and retires the effect after the last pulse.
 
 ## Attack missile flight
 
-Native version 158 and browser version 18 save the original target identity,
+Native version 158 and browser version 18 introduced persistence for the original target identity,
 locked aim point, homing choice, arc coefficient, peak rise, vertical baseline
 and progress in `attackMissile_t`. A reflected missile saves the return leg.
 Artillery continues to use `channel.origin` and `channel.target_spawn_time`.
@@ -1383,3 +1383,17 @@ Earlier in-progress match saves fail the version check. Map formats are unchange
 moves the target after release, saves on the first tick, runs ahead and
 reloads. The missile must resume the same arc to the original aim point
 and apply one direct hit to the moving unit.
+
+## Moon Glaive chains
+
+Native version 159 and browser version 19 add the `attack_bounce` component
+pool. It records the launch target limit, area mask, search radius, fractional
+remaining damage and retention factor. Two counted arrays store visited entity
+numbers and spawn times. They are historical values, so they never bind to
+a new occupant of a freed slot. The missile already owns the current target
+and arc. Older match saves fail the version check. Map files and network
+messages are unchanged.
+
+`wc3_combat.bounce_separate_flights_recheck_armor_and_resume_after_save`
+reloads between the first and second hits. The next enemy must take damage
+using its live armor, and the chain must skip the closer, previously hit unit.

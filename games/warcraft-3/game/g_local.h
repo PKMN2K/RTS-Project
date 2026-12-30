@@ -1738,7 +1738,8 @@ typedef struct shopStockItem_s {
     X(31, IMPALE_WAVE, impale_wave, ImpaleWave, impaleWave_t, LIFECYCLE_POOL_CAP, impale_wave_fields) \
     X(32, LOCUST_SWARM, locust_swarm, LocustSwarm, locustSwarm_t, LIFECYCLE_POOL_CAP, locust_swarm_fields) \
     X(33, LOCUST_MEMBER, locust_member, LocustMember, locustMember_t, LIFECYCLE_POOL_CAP, locust_member_fields) \
-    X(34, IMPALE_LIFT, impale_lift, ImpaleLift, impaleLift_t, LIFECYCLE_POOL_CAP, impale_lift_fields)
+    X(34, IMPALE_LIFT, impale_lift, ImpaleLift, impaleLift_t, LIFECYCLE_POOL_CAP, impale_lift_fields) \
+    X(35, ATTACK_BOUNCE, attack_bounce, AttackBounce, attackBounce_t, LIFECYCLE_POOL_CAP, attack_bounce_fields)
 
 typedef enum {
 #define G_COMPONENT_ID(id, ID, member, Name, type, cap, fields) COMPONENT_##ID = id,
@@ -1864,6 +1865,16 @@ typedef struct artillery_s {
     vec2_t line_origin;
     bool tree_attack_allowed;
 } artillery_t;
+
+/* One physical missile owns its chain. History contains identities, never
+ * references to entities that may already have been removed from the map. */
+#define MAX_BOUNCE_TARGETS 8
+typedef struct {
+    component_t component;
+    uint32_t limit, count, targets;
+    float radius, retention, raw_damage;
+    uint32_t visited[MAX_BOUNCE_TARGETS], spawned[MAX_BOUNCE_TARGETS];
+} attackBounce_t;
 
 /* Ancient root/unroot lifecycle including reversible transition phases. */
 typedef enum {
