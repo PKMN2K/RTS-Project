@@ -77,7 +77,7 @@ uint32_t blp1_width(struct tInternalBLPInfos* pBLPInfos, uint32_t mipLevel) {
     // Check the mip level
     if (mipLevel >= pBLPInfos->infos.nbMipLevels)
         mipLevel = pBLPInfos->infos.nbMipLevels - 1;
-    return (pBLPInfos->header.width >> mipLevel);
+    return MAX(1u,pBLPInfos->header.width >> mipLevel);
 }
 
 
@@ -85,7 +85,7 @@ uint32_t blp1_height(struct tInternalBLPInfos* pBLPInfos, uint32_t mipLevel) {
     // Check the mip level
     if (mipLevel >= pBLPInfos->infos.nbMipLevels)
         mipLevel = pBLPInfos->infos.nbMipLevels - 1;
-    return (pBLPInfos->header.height >> mipLevel);
+    return MAX(1u,pBLPInfos->header.height >> mipLevel);
 }
 
 
@@ -154,10 +154,14 @@ texture_t *R_LoadTextureBLP1Named(handle_t data, uint32_t filesize, cstring_t te
     bool const force_opaque_jpeg_alpha = blp1_is_base_texture(texture_name);
     memcpy(&pBLPInfos->header, data, sizeof(struct tBLP1Header));
     pBLPInfos->infos.nbMipLevels = 0;
-    while ((pBLPInfos->header.offsets[pBLPInfos->infos.nbMipLevels] != 0) &&
-           (pBLPInfos->infos.nbMipLevels < 16))
+    while (pBLPInfos->infos.nbMipLevels < 16 &&
+           pBLPInfos->header.offsets[pBLPInfos->infos.nbMipLevels])
     {
         ++pBLPInfos->infos.nbMipLevels;
+    }
+    if (!pBLPInfos->infos.nbMipLevels) {
+        ri.MemFree(pBLPInfos);
+        return NULL;
     }
     if (pBLPInfos->header.type == 0) {
         memcpy(&pBLPInfos->infos.jpeg.headerSize, data + sizeof(struct tBLP1Header), sizeof(uint32_t));
@@ -171,18 +175,21 @@ texture_t *R_LoadTextureBLP1Named(handle_t data, uint32_t filesize, cstring_t te
         memcpy(&pBLPInfos->infos.palette, data + sizeof(struct tBLP1Header), sizeof(pBLPInfos->infos.palette));
     }
 
-    texture_t *pTexture = R_AllocateTexture(blp1_width(pBLPInfos, 0), blp1_height(pBLPInfos, 0));
+    uint32_t base=R_MaterialBaseMip(pBLPInfos->header.width,pBLPInfos->header.height,blp1_nbMipLevels(pBLPInfos));
+    texture_t *pTexture = R_AllocateTexture(blp1_width(pBLPInfos, base), blp1_height(pBLPInfos, base));
 
-    FOR_LOOP(level, blp1_nbMipLevels(pBLPInfos)) {
+    for (uint32_t level=base; level<blp1_nbMipLevels(pBLPInfos); level++) {
         uint32_t const width = blp1_width(pBLPInfos, level);
         uint32_t const height = blp1_height(pBLPInfos, level);
         color32_t *pPixels = blp1_convert(data, filesize, pBLPInfos, level, force_opaque_jpeg_alpha);
         if (pPixels) {
-            R_LoadTextureMipLevel(pTexture, &(texMip_t){ pPixels, width, height, level, PIXEL_BGRA });
+            R_LoadTextureMipLevel(pTexture, &(texMip_t){ pPixels, width, height, level-base, PIXEL_BGRA });
             ri.MemFree(pPixels);
         }
     }
 
+    if (pBLPInfos->header.type==0 && pBLPInfos->infos.jpeg.header) ri.MemFree(pBLPInfos->infos.jpeg.header);
+    ri.MemFree(pBLPInfos);
     return pTexture;
 }
 

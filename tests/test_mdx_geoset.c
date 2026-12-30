@@ -114,3 +114,67 @@ TEST(mdx_geoset, portal_base_blends_before_additive_texture_at_same_priority) {
     T_EQ(draw_count, 3); T_EQ(drawn[0], 3); T_EQ(drawn[1], 2); T_EQ(drawn[2], 1);
     mdlx.shader = NULL;
 }
+
+TEST(mdx_geoset, projected_detail_tracks_zoom_scale_and_render_pass) {
+    modelProg_t shader = {0};
+    mdxMaterialLayer_t layers[] = {
+        { .blendMode=BLEND_MODE_NONE, .staticAlpha=1 },
+        { .blendMode=BLEND_MODE_BLEND, .staticAlpha=1 },
+    };
+    mdxMaterial_t mat = {.layers=layers, .num_layers=2};
+    uint32_t vao=42;
+    mdxGeoset_t geo = {.material=&mat, .num_triangles=24000, .vaos=&vao, .vaos_count=1,
+                       .lod={{12000,48000},{6000,72000}}, .lod_span=1};
+    mdxTexture_t texture={0};
+    mdxModel_t model={.geosets=&geo,.materials=&mat,.textures=&texture,.num_textures=1};
+    renderEntity_t entity={.scale=1};
+    mdlx.shader=&shader;
+    Matrix4_identity(&shader.state.model);
+    Matrix4_identity(&tr.viewDef.viewProjectionMatrix);
+    tr.drawableSize=(size2_t){1000,1000};
+    tr.viewDef.viewport=(rect_t){0,0,1,1};
+    tr.render_phase=RENDER_PHASE_SOLID;
+    draw_count=0;
+    MDLX_RenderGeosets(&entity,&model);
+    T_EQ(draw_count,1); T_EQ(drawn[0],24000);
+    tr.viewDef.viewProjectionMatrix.v[15]=5;
+    MDLX_RenderGeosets(&entity,&model);
+    T_EQ(drawn[1],12000);
+    tr.viewDef.viewProjectionMatrix.v[15]=12;
+    MDLX_RenderGeosets(&entity,&model);
+    T_EQ(drawn[2],6000);
+    tr.render_phase=RENDER_PHASE_ALPHA;
+    MDLX_RenderGeosets(&entity,&model);
+    T_EQ(drawn[3],6000);
+    tr.viewDef.rdflags=RDF_USE_ENTITY_CAMERA;
+    MDLX_RenderGeosets(&entity,&model);
+    T_EQ(drawn[4],24000);
+    tr.viewDef.rdflags=0;
+    shader.state.model.v[0]=5;
+    MDLX_RenderGeosets(&entity,&model);
+    T_EQ(drawn[5],24000);
+    T_EQ(draw_count,6);
+    tr=(struct render_globals){0};
+    mdlx.shader=NULL;
+}
+
+void R_GetEntityMatrix(renderEntity_t const *entity, mat4_t *matrix) {
+    (void)entity; Matrix4_identity(matrix);
+}
+
+TEST(mdx_geoset, picking_uses_full_unsigned_vertex_indices) {
+    uint16_t indices[]={32768,32769,32770};
+    vec3_t *positions=calloc(32771,sizeof(*positions));
+    positions[32769].x=1;
+    positions[32770].y=1;
+    mdxGeoset_t geo={.num_vertices=32771,.vertices=positions,.triangles=indices,.num_triangles=3,
+        .default_bounds.box={.min={0,0,-1},.max={1,1,1}},.lod={{0,6},{0,6}}};
+    mdxModel_t mesh={.geosets=&geo};
+    model_t model={.mdx=&mesh};
+    renderEntity_t ent={.model=&model};
+    line3_t line={.a={0.25f,0.25f,2},.b={0.25f,0.25f,-2}};
+    vec3_t point;
+    T_ASSERT(MDLX_TraceModelMesh(&ent,&line,&point));
+    T_FEQ(point.z,0,0.001f);
+    free(positions);
+}

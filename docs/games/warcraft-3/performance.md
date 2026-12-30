@@ -1,3 +1,56 @@
+## Low-load games and editor tests
+
+`games/warcraft-3/editor/launch.c` passes the same settings to both editions
+on Windows and Linux. For a standalone match, use a saved [editor map](world-editor.md)
+and substitute `-roc` and `.w3m` together for Reign of Chaos.
+
+```sh
+build/bin/openwarcraft3 -data "$data" -tft -config openrealm-low-load.cfg \
+  +set com_maxfps 30 +set vid_native 0 +set vid_mode 4 +set r_render_scale 75 \
+  +set r_model_detail 0 +set r_texture_quality 0 +set r_unit_shadows 0 \
+  +set r_stats 1 +camera edge 0 +map Maps/Editor/AlderFord.w3x +com_frame_limit 300
+```
+
+For a regular-settings comparison, remove the seven preset overrides and
+use a separate clean config. Keep the same camera, drawable size and frame
+range. For a full geometry and decoded texture control, set `r_mdx_lod 0`
+and `r_blp_compressed 0` before loading the map. Use `com_maxfps 0` on both
+runs for throughput. The frame limiter sleeps when the render finishes early.
+Use a capped run for laptop load measurements. Discard menu and loading intervals.
+
+In an 80-unit test on Linux with Mesa llvmpipe, a subdivided animated
+6,665-triangle model shared one 1024×1024 BC3 texture. Both map formats
+submitted 277,654 triangles per stable frame with the preset. The full
+geometry control submitted 689,488 at 1280×720 in the expansion. Automatic
+detail alone with compressed textures and the original render size submitted
+280,688. The preset reduces 3D pixels by 43.75% while preserving the UI.
+These are scene workload figures. The test added mesh density without new
+sculpted detail and cannot establish laptop FPS, power or thermal behavior.
+
+### Adaptive MDX geometry
+
+`r_mdx_buffer.c` builds up to two alternate unsigned index ranges per
+geoset with at least 1,200 triangles. It attempts half and quarter counts
+with bounded edge collapses, preserving boundaries, skin groups and UV
+orientation. Each retained level saves at least 10% over the previous one.
+All ranges share the vertex buffer and original animation data. CPU picking
+keeps the original geometry, including indices above 32,767. Set
+`r_mdx_lod 0` before registration to avoid generating any extra ranges.
+
+`r_mdx_geoset.c` estimates projected size from the main camera, drawable
+height, model span and placement scale. High detail (`r_model_detail 2`)
+uses the medium range at 144 pixels and the far range at 64 pixels or less.
+Medium (1) multiplies both thresholds by 1.3, low (0) by 1.75. Portrait and
+UI cameras retain full geometry. Missing ranges fall back to a more detailed
+range. See [texture controls](memory.md#model-texture-memory) for the
+independent texture budget. No map, save, simulation or wire formats change.
+
+Use `make test-renderer-model test-mdx-geoset` to check topology, skinning,
+zoom, portrait bypass, picking and texture upload paths. Enable `r_stats 1`
+before model registration for `[MDX_LOD]` triangle counts, `[BLP_GPU]` upload
+bytes and `[R_STATS]` frame totals. A zero alternate count means that level
+was skipped.
+
 ## Squirt emitter cache
 
 The MDX renderer tracks burst crossings per emitter, entity number, client-local

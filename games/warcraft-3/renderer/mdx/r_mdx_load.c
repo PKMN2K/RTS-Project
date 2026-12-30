@@ -234,7 +234,7 @@ void ReadGeoset(sizeBuf_t *buffer, mdxGeoset_t *geoset) {
             }
             case ID_PTYP: SFileReadArray2(buffer, geoset, primitiveTypes, sizeof(int)); break;
             case ID_PCNT: SFileReadArray2(buffer, geoset, primitiveCounts, sizeof(int)); break;
-            case ID_PVTX: SFileReadArray2(buffer, geoset, triangles, sizeof(short)); break;
+            case ID_PVTX: SFileReadArray2(buffer, geoset, triangles, sizeof(uint16_t)); break;
             case ID_GNDX: SFileReadArray2(buffer, geoset, vertexGroups, sizeof(char)); break;
             case ID_MTGC: SFileReadArray2(buffer, geoset, matrixGroupSizes, sizeof(int)); break;
             case ID_UVAS: MSG_Read(buffer, &geoset->num_texcoordChannels, sizeof(int)); break;
@@ -815,6 +815,20 @@ mdxMaterial_t *MDLX_MaterialAt(mdxModel_t const *model, uint32_t id) {
     return material;
 }
 
+/* A large single-level texture aliases badly at strategy camera distances.
+ * Existing chains (including compressed uploads) set a mipmapped filter.
+ * Checking the object once at registration also handles shared path aliases. */
+static void MDX_PrepareTexture(texture_t const *texture) {
+    if (!texture || !texture->has_first_pixel || MAX(texture->width,texture->height)<512 ||
+        !R_CvarEnabled("r_mdx_mips","1")) return;
+    R_BindGLTexture(GL_TEXTURE_2D,texture->texid);
+    GLint filter=0;
+    R_Call(glGetTexParameteriv,GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,&filter);
+    if (filter!=GL_LINEAR) return;
+    R_Call(glGenerateMipmap,GL_TEXTURE_2D);
+    R_Call(glTexParameteri,GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+}
+
 mdxModel_t *R_LoadModelMDLX(void *data, uint32_t size) {
     static bool warned_prem_runtime;
     mdxModel_t *model = ri.MemAlloc(sizeof(mdxModel_t));
@@ -849,6 +863,7 @@ mdxModel_t *R_LoadModelMDLX(void *data, uint32_t size) {
         }
         tex->texid = R_RegisterTextureFile(tex->path);
         texture_t const *loaded = R_FindTextureByID(tex->texid);
+        MDX_PrepareTexture(loaded);
         R_SetTextureWrap(loaded, tex->nWrapping & 0x1, tex->nWrapping & 0x2);
     }
     FOR_EACH_LIST(mdxGeosetAnim_t, geosetAnim, model->geosetAnims) {

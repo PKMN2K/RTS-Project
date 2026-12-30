@@ -13,7 +13,7 @@ enum { INK = 0x10171c, PANEL = 0x19242b, LINE = 0x364750, TEXT = 0xe8eee9,
        MUTED = 0xa7bbbe, GOLD = 0xeec270, RED = 0xef655c, BLUE = 0x609cf7 };
 enum { NONE, NEW, OPEN, SAVE, SAVE_AS, TEST, UNDO, REDO, GRID, P1, P2, RACE,
        SMALL, MEDIUM, LARGE, ROC, TFT, ACCEPT, CANCEL, QUIT, RESET_VIEW, IMPORT, BACK, NEXT,
-       OVERLAY, PREV_TILE, NEXT_TILE, SPELLS, TOOL = 40, TERRAIN_TOOL = 56, FILE_ROW = 80 };
+       OVERLAY, PREV_TILE, NEXT_TILE, SPELLS, LOW_LOAD, TOOL = 40, TERRAIN_TOOL = 56, FILE_ROW = 80 };
 typedef struct { SDL_Rect rect; int action; } button_t;
 static const char *races[] = {"Human", "Orc", "Undead", "Night Elf"};
 static const char *tools[] = {"Grass", "Dirt", "Path", "Rough", "Rock", "Water",
@@ -29,7 +29,7 @@ static terrain_t *terrain;
 static int selected_tile, tile_page, page, selected, matches, catalog_size;
 static catalog_item_t catalog[1024];
 static int results[1024];
-static bool overlay;
+static bool overlay, low_load;
 static char dropped[1024];
 static char name[NAME_SIZE], entry[NAME_SIZE], status[ERROR_SIZE], files[6][NAME_SIZE];
 static const char *data, *base;
@@ -91,7 +91,7 @@ static bool run(bool smoke) {
         message("Test Map needs your extracted game archives. Check -data.", true);
         return false;
     }
-    if (!launch_game(base, data, name, doc.map.tft, smoke, status)) {
+    if (!launch_game(base, data, name, doc.map.tft, smoke, low_load, status)) {
         alert = true;
         return false;
     }
@@ -294,6 +294,11 @@ static void action(int id) {
     }
     if (id >= TOOL) { brush = id - TOOL; message("", false); return; }
     switch (id) {
+        case LOW_LOAD:
+            low_load=!low_load;
+            message(low_load ? "Test Map uses a 30 FPS cap, 75% render scale and smaller texture levels." :
+                               "Test Map uses your normal game settings.",false);
+            break;
         case SPELLS:
             modal=SPELLS;
             spells_open(terrain ? &terrain->book : &doc.map.book);
@@ -607,8 +612,11 @@ static void draw_terrain(void) {
     if (c>=0) snprintf(info,sizeof(info),"X %d   Y %d",c%terrain->width,c/terrain->width);
     else strcpy(info,"Map copy");
     label(24,811,BOLD,GOLD,info);
+    button(LOW_LOAD,970,804,190,34,low_load ? "Low load    On" : "Low load    Off",low_load);
+    SDL_RenderSetClipRect(renderer,&(SDL_Rect){165,803,793,38});
     label(168,811,BODY,alert ? RED : TEXT,*status ? status :
           "Left drag to paint      Right click to pick a tile      Wheel to zoom      Middle drag to pan");
+    SDL_RenderSetClipRect(renderer,NULL);
 }
 
 static void draw(void) {
@@ -668,8 +676,11 @@ static void draw(void) {
     if (c >= 0) snprintf(buf,sizeof(buf),"X %02d   Y %02d",c%SIDE,c/SIDE);
     else strcpy(buf,"Overview");
     label(24,811,BOLD,GOLD,buf);
+    button(LOW_LOAD,970,804,190,34,low_load ? "Low load    On" : "Low load    Off",low_load);
+    SDL_RenderSetClipRect(renderer,&(SDL_Rect){165,803,793,38});
     label(168,811,BODY,alert ? RED : TEXT,*status ? status :
           "Left drag to paint      Right drag to erase objects      Wheel to zoom      Middle drag to pan");
+    SDL_RenderSetClipRect(renderer,NULL);
     if (modal) prompt();
 }
 
@@ -700,6 +711,7 @@ static void key(SDL_KeyboardEvent e) {
         if (k == SDLK_o) action(OPEN);
         if (k == SDLK_i) action(IMPORT);
         if (k == SDLK_b) action(SPELLS);
+        if (k == SDLK_l && !e.repeat) action(LOW_LOAD);
     } else if (k == SDLK_F5 && !e.repeat) action(TEST);
     else if (k == SDLK_g) action(GRID);
     else if (k == SDLK_HOME) action(RESET_VIEW);
@@ -799,13 +811,14 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "-import") && i+1 < argc) source=argv[++i];
         else if (!strcmp(argv[i], "-tft")) tft = true;
         else if (!strcmp(argv[i], "-roc")) tft = false;
+        else if (!strcmp(argv[i], "--low-load")) low_load=true;
         else if (!strcmp(argv[i], "--spell-demo")) spell_demo=true;
         else if (!strcmp(argv[i], "--spells")) panel_capture=true;
         else if (!strcmp(argv[i], "--example")) example = true;
         else if (!strcmp(argv[i], "--smoke")) smoke = true;
         else if (!strcmp(argv[i], "--capture") && i+1 < argc) output = argv[++i];
         else {
-            fprintf(stderr,"worldeditor -data DIR [-roc|-tft] [-map NAME] [-import PATH] [--spell-demo] [--spells] [--example|--smoke|--capture FILE.bmp]\n");
+            fprintf(stderr,"worldeditor -data DIR [-roc|-tft] [-map NAME] [-import PATH] [--low-load] [--spell-demo] [--spells] [--example|--smoke|--capture FILE.bmp]\n");
             return 2;
         }
     }
@@ -867,8 +880,13 @@ int main(int argc, char **argv) {
     if (!available("War3.mpq")) message("No War3.mpq found. Set -data to the extracted archive folder.",true);
     if (SDL_Init(SDL_INIT_VIDEO)) { fprintf(stderr,"%s\n",SDL_GetError()); return 1; }
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"linear");
+    SDL_Rect bounds;
+    float scale=1.0f;
+    if (!output && !SDL_GetDisplayUsableBounds(0,&bounds) && bounds.w>64 && bounds.h>96) {
+        scale=SDL_min(scale,SDL_min((bounds.w-32)/(float)WIDTH,(bounds.h-64)/(float)HEIGHT));
+    }
     SDL_Window *window = SDL_CreateWindow("OpenRealm  /  World Editor",SDL_WINDOWPOS_CENTERED,
-        SDL_WINDOWPOS_CENTERED,WIDTH,HEIGHT,output ? SDL_WINDOW_HIDDEN : SDL_WINDOW_RESIZABLE);
+        SDL_WINDOWPOS_CENTERED,(int)(WIDTH*scale),(int)(HEIGHT*scale),output ? SDL_WINDOW_HIDDEN : SDL_WINDOW_RESIZABLE);
     if (window) renderer = SDL_CreateRenderer(window,-1,output ? SDL_RENDERER_SOFTWARE : 0);
     if (!renderer || SDL_RenderSetLogicalSize(renderer,WIDTH,HEIGHT) || !load_art(renderer,base,data)) {
         fprintf(stderr,"Could not initialize editor window or fonts: %s\n",SDL_GetError());

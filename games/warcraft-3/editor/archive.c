@@ -39,8 +39,8 @@ static void raw(stream_t *s, const void *bytes, size_t n) {
     s->size += n;
 }
 
-static void byte(stream_t *s, uint8_t n) { raw(s, &n, 1); }
-static void word(stream_t *s, uint16_t n) { byte(s, n); byte(s, n >> 8); }
+static void write_byte(stream_t *s, uint8_t n) { raw(s, &n, 1); }
+static void word(stream_t *s, uint16_t n) { write_byte(s, n); write_byte(s, n >> 8); }
 static void number(stream_t *s, uint32_t n) { word(s, n); word(s, n >> 16); }
 static void real32(stream_t *s, float f) {
     uint32_t bits;
@@ -94,11 +94,11 @@ static void write_info(stream_t *s, const char *name, const map_t *m) {
     }
     for (int i = 0; i < 4; i++) number(s, BORDER);
     number(s, SIDE - BORDER*2); number(s, SIDE - BORDER*2);
-    number(s, 0x60); byte(s, 'L'); number(s, -1);
-    for (int i = 0; i < 10 + 2 * m->tft; i++) byte(s, 0);
+    number(s, 0x60); write_byte(s, 'L'); number(s, -1);
+    for (int i = 0; i < 10 + 2 * m->tft; i++) write_byte(s, 0);
     if (m->tft) {
         for (int i = 0; i < 6; i++) number(s, 0);
-        byte(s, 0); byte(s, 'L'); number(s, -1);
+        write_byte(s, 0); write_byte(s, 'L'); number(s, -1);
     }
     number(s, 2);
     for (int i = 0; i < 2; i++) {
@@ -117,7 +117,7 @@ static void write_info(stream_t *s, const char *name, const map_t *m) {
 
 static void write_terrain(stream_t *s, const map_t *m) {
     const uint8_t texture[] = {4, 0, 2, 1, 3, 0};
-    raw(s, "W3E!", 4); number(s, 11); byte(s, 'L'); number(s, 0);
+    raw(s, "W3E!", 4); number(s, 11); write_byte(s, 'L'); number(s, 0);
     number(s, 5); raw(s, "LdrtLdroLdrgLrokLgrs", 20);
     number(s, 2); raw(s, "CLdiCLgr", 8);
     number(s, SIDE+1); number(s, SIDE+1);
@@ -130,7 +130,7 @@ static void write_terrain(stream_t *s, const map_t *m) {
                 for (int i = x-1; i <= x && i < SIDE; i++)
                     if (i >= 0 && j >= 0 && m->ground[j*SIDE+i] == BRUSH_WATER) wet = true;
             word(s, wet ? 7680 : 8192); word(s, 8448);
-            byte(s, wet ? 0x40 : texture[tile]); byte(s, 0); byte(s, 2);
+            write_byte(s, wet ? 0x40 : texture[tile]); write_byte(s, 0); write_byte(s, 2);
         }
     }
     member(s, "war3map.w3e");
@@ -139,7 +139,7 @@ static void write_terrain(stream_t *s, const map_t *m) {
         for (int x = 0; x < SIDE*4; x++) {
             int tile = m->ground[y/4*SIDE+x/4];
             bool edge = x/4 < BORDER || x/4 >= SIDE-BORDER || y/4 < BORDER || y/4 >= SIDE-BORDER;
-            byte(s, edge || tile == BRUSH_WATER ? 0x0a : tile == BRUSH_ROCK ? 8 : 0);
+            write_byte(s, edge || tile == BRUSH_WATER ? 0x0a : tile == BRUSH_ROCK ? 8 : 0);
         }
     }
     member(s, "war3map.wpm");
@@ -167,9 +167,9 @@ static void write_objects(stream_t *s, const map_t *m, bool trees) {
         if (!obj || (obj == BRUSH_TREE) != trees) continue;
         raw(s, unit_id(m, c), 4); number(s, 0);
         real32(s, east(c)); real32(s, north(c)); real32(s, 0); real32(s, 4.712389f);
-        real32(s, 1); real32(s, 1); real32(s, 1); byte(s, 2);
+        real32(s, 1); real32(s, 1); real32(s, 1); write_byte(s, 2);
         if (trees) {
-            byte(s, 100); number(s, -1); number(s, 0);
+            write_byte(s, 100); number(s, -1); number(s, 0);
         } else {
             number(s, obj == BRUSH_MINE ? 15 : obj/OWNER); word(s, 0);
             number(s, -1); number(s, -1); number(s, -1); number(s, 0);

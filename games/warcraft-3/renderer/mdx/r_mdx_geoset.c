@@ -330,6 +330,32 @@ static float MDLX_EvaluateLayerAlpha(mdxModel_t const *model,
     return alpha;
 }
 
+/* Estimate the on-screen size in pixels from the camera (also in the
+ * shadow pass). Keep UI, portraits and close views on the original mesh. */
+static drawElements_t MDLX_DrawRange(mdxGeoset_t const *geo, mat4_t const *model) {
+    drawElements_t full={.count=geo->num_triangles,.offset=geo->indexofs};
+    if (!geo->lod_span || (tr.viewDef.rdflags & (RDF_NOWORLDMODEL|RDF_UI_SPRITE|RDF_USE_ENTITY_CAMERA))) return full;
+    int mode=ri.CvarString ? atoi(ri.CvarString("r_mdx_lod","1")) : 1;
+    if (!mode) return full;
+    float const *vp=tr.viewDef.viewProjectionMatrix.v, *m=model->v;
+    float w=vp[3]*m[12]+vp[7]*m[13]+vp[11]*m[14]+vp[15];
+    if (!(w>0)) return full;
+    float scale2=0;
+    for (int j=0; j<12; j+=4) {
+        float len=m[j]*m[j]+m[j+1]*m[j+1]+m[j+2]*m[j+2];
+        scale2=MAX(scale2,len);
+    }
+    float height=tr.drawableSize.height*tr.viewDef.viewport.h;
+    float focal2=vp[1]*vp[1]+vp[5]*vp[5]+vp[9]*vp[9];
+    float pixels=0.5f*height*sqrtf(focal2*scale2)*geo->lod_span/w;
+    if (!(pixels>0)) return full;
+    int quality=ri.CvarString ? atoi(ri.CvarString("r_model_detail","2")) : 2;
+    float factor=quality==0 ? 1.75f : quality==1 ? 1.3f : 1.0f;
+    if (pixels<=64*factor && geo->lod[1].count) return geo->lod[1];
+    if (pixels<=144*factor && geo->lod[0].count) return geo->lod[0];
+    return full;
+}
+
 static void MDLX_RenderGeoset(mdxModel_t const *model,
                              mdxGeoset_t const *geoset,
                              mdxMaterial_t const *material,
@@ -356,6 +382,7 @@ static void MDLX_RenderGeoset(mdxModel_t const *model,
         float const *factor = &tint->x;
         FOR_LOOP(i, 4) component[i] *= factor[i];
     }
+    drawElements_t range=MDLX_DrawRange(geoset,&shader->state.model);
     MDLX_BindGeosetMatrixPalette(model, geoset);
     shader->state.layerAlpha = 1.0f;
     shader->state.geosetColor = (vec4_t){ geosetColor.x, geosetColor.y, geosetColor.z, geosetColor.w };
@@ -421,9 +448,9 @@ static void MDLX_RenderGeoset(mdxModel_t const *model,
         }
         R_Call(glBindVertexArray, vao);
         /* The geoset VAO already binds the model-owned index buffer. */
-        R_StatsDraw(GL_TRIANGLES, geoset->num_triangles, 1);
+        R_StatsDraw(GL_TRIANGLES, range.count, 1);
         R_ApplyShader(shader);
-        R_Call(glDrawElements, GL_TRIANGLES, geoset->num_triangles, GL_UNSIGNED_SHORT, (void *)(uintptr_t)geoset->indexofs);
+        R_Call(glDrawElements, GL_TRIANGLES, range.count, GL_UNSIGNED_SHORT, (void *)(uintptr_t)range.offset);
     }
 
 }

@@ -421,7 +421,7 @@ typedef struct mdxGeoset_s {
     int *matrixPalette;
     int *primitiveTypes;
     int *primitiveCounts;
-    short *triangles;
+    uint16_t *triangles;
     char *vertexGroups;
     int *matrixGroupSizes;
     mdxMaterial_t *material; /* resolved once after MTLS/GEOS parsing */
@@ -441,6 +441,8 @@ typedef struct mdxGeoset_s {
     int num_bounds;
     int num_texcoordChannels;    
     ARRAY(uint32_t, vaos); /* One binding per authored UV channel, sharing positions, skinning and indices. */
+    drawElements_t lod[2]; /* Alternate index ranges in the same EBO. Offsets are bytes. */
+    float lod_span;
     uint32_t indexofs; // bytes into the model-owned index buffer; indices remain geoset-local
     struct mdxGeoset_s *next;
 } mdxGeoset_t;

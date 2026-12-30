@@ -464,7 +464,27 @@ static void test_activetex(GLenum texture) { texture_active_calls++; texture_las
 static void test_bindtex(GLenum target, GLuint id) {
     texture_bind_calls++; texture_last_target = target; texture_last_id = id;
 }
-static void test_texparam(GLenum target, GLenum name, GLint value) { (void)target; (void)name; (void)value; }
+static uint32_t compressed_count, compressed_bytes, compressed_format, generated_levels;
+static GLint min_filter;
+static void test_texparam(GLenum target, GLenum name, GLint value) {
+    (void)target;
+    if (name==GL_TEXTURE_MIN_FILTER) min_filter=value;
+}
+static void test_compressed(GLenum target, GLint level, GLenum format, GLsizei w, GLsizei h, GLint border, GLsizei bytes, void const *data) {
+    (void)target; (void)border; (void)w; (void)h; (void)data;
+    T_EQ(level,compressed_count);
+    compressed_count++; compressed_bytes+=bytes; compressed_format=format;
+}
+static void test_get_filter(GLenum target, GLenum name, GLint *out) {
+    (void)target; T_EQ(name,GL_TEXTURE_MIN_FILTER); *out=min_filter;
+}
+static void test_generate(GLenum target) { T_EQ(target,GL_TEXTURE_2D); generated_levels++; }
+#undef glCompressedTexImage2D
+#define glCompressedTexImage2D test_compressed
+#undef glGenerateMipmap
+#define glGenerateMipmap test_generate
+#undef glGetTexParameteriv
+#define glGetTexParameteriv test_get_filter
 static uint32_t texture_delete_count;
 static void test_deletetex(GLsizei n, GLuint const *ids) { (void)ids; texture_delete_count += n; }
 #undef glTexImage2D
@@ -551,8 +571,15 @@ static void test_drawarrays_inst(GLenum mode, GLint first, GLsizei count, GLsize
 static struct { uint32_t calls, full_count, range_count, range_first[128], range_vertices[128]; } ground_draw_test;
 /* The production MDX loader uploads and frees geometry; intercept only GL
  * calls so these headless tests also run on macOS without a current context. */
+static uint16_t *lod_upload;
+static uint32_t lod_count,lod_capacity;
 static void test_bufdata(GLenum target, GLsizeiptr size, void const *data, GLenum usage) {
     (void)target; (void)size; (void)data; (void)usage;
+    if (lod_upload && target==GL_ELEMENT_ARRAY_BUFFER) {
+        lod_count=size/sizeof(*lod_upload);
+        T_ASSERT(lod_count<=lod_capacity);
+        if (lod_count<=lod_capacity) memcpy(lod_upload,data,size);
+    }
     if (uv_upload.active && target == GL_ARRAY_BUFFER && size == sizeof(uv_upload.data)) {
         memcpy(uv_upload.data, data, size); uv_upload.uploads++;
     }
@@ -2767,7 +2794,7 @@ TEST(renderer_model, mdx_attachment_missing_prefix_skips_pose_binding) {
 TEST(renderer_model, mdx_geometry_packs_two_geosets_into_model_ranges) {
     vec3_t pos[] = {{1,2,3}, {4,5,6}, {7,8,9}}, normals[] = {{0,0,1}, {0,1,0}, {1,0,0}};
     vec2_t uv[] = {{0,0}, {1,0}, {0,1}};
-    short first_idx[] = {0,1,0}, second_idx[] = {0};
+    uint16_t first_idx[] = {0,1,0}, second_idx[] = {0};
     mdxGeoset_t second = {.vertices=pos+2,.normals=normals+2,.texcoord=uv+2,.triangles=second_idx,
         .num_vertices=1,.num_normals=1,.num_texcoord=1,.num_triangles=1};
     mdxGeoset_t first = {.vertices=pos,.normals=normals,.texcoord=uv,.triangles=first_idx,
@@ -3516,7 +3543,9 @@ TEST(renderer_texture, blp1_palette_upload_is_rgba) {
     file.hdr.magic = ID_BLP1; file.hdr.type = 1; file.hdr.width = file.hdr.height = 1;
     file.hdr.offsets[0] = offsetof(__typeof__(file), index); file.hdr.lengths[0] = 1;
     file.pal[0] = (color32_t){9, 37, 241, 0};
+    alloc_count=free_count=0;
     test_free(R_LoadTextureBLP1(&file, sizeof(file)));
+    T_EQ(alloc_count,free_count);
     T_EQ(upload_format, GL_RGBA);
     T_EQ(upload_pixel.r, 241); T_EQ(upload_pixel.g, 37); T_EQ(upload_pixel.b, 9); T_EQ(upload_pixel.a, 255);
 }
@@ -3611,6 +3640,75 @@ TEST(renderer_texture, blp2_raw_palette_and_dxt_upload_are_rgba) {
     T_EQ(upload_pixel.r, 255); T_EQ(upload_pixel.g, 0); T_EQ(upload_pixel.b, 0); T_EQ(upload_pixel.a, 255);
 }
 
+
+TEST(renderer_texture, large_blp2_keeps_complete_bc_chains_and_falls_back_without_s3tc) {
+    reset_registry();
+    char const *extensions=test_extension;
+    uint32_t const variants[][4]={{0,0,8,0x83F0},{1,0,8,0x83F1},{4,1,16,0x83F2},{8,7,16,0x83F3}};
+    struct tBLP2Header *h=calloc(1,400000);
+    h->type=1; h->magic=ID_BLP2; h->encoding=2; h->hasMipLevels=1;
+    h->width=h->height=512;
+    FOR_LOOP(k,4) {
+        h->alphaDepth=variants[k][0]; h->alphaEncoding=variants[k][1];
+        uint32_t bytes=sizeof(*h);
+        for (int i=0, w=512; w; i++, w/=2) {
+            uint32_t blocks=(w+3)/4;
+            h->offsets[i]=bytes;
+            h->lengths[i]=blocks*blocks*variants[k][2];
+            uint8_t *p=(uint8_t *)h+bytes;
+            if (k>=2) { p[0]=255; p+=8; }
+            p[1]=248; /* red first texel */
+            bytes+=h->lengths[i];
+        }
+        upload_count=compressed_count=compressed_bytes=0;
+        test_extension="GL_EXT_texture_compression_s3tc";
+        texture_t *tex=R_LoadTextureBLP2(h,bytes);
+        T_NOT_NULL(tex);
+        T_EQ(upload_count,0); T_EQ(compressed_count,10);
+        T_EQ(compressed_format,variants[k][3]);
+        T_EQ(compressed_bytes,bytes-sizeof(*h));
+        T_ASSERT(tex->has_first_pixel && tex->first_pixel.r==255 && tex->first_pixel.b==0);
+        test_free(tex);
+        test_extension="";
+        compressed_count=upload_count=0;
+        tex=R_LoadTextureBLP2(h,bytes);
+        T_EQ(compressed_count,0); T_EQ(upload_count,10);
+        T_ASSERT(tex->has_first_pixel && tex->first_pixel.r==255);
+        test_free(tex);
+    }
+    test_extension="GL_EXT_texture_compression_s3tc";
+    r_material_edge=256;
+    compressed_count=compressed_bytes=upload_count=0;
+    texture_t *reduced=R_LoadTextureBLP2(h,400000);
+    T_EQ(reduced->width,256); T_EQ(reduced->height,256);
+    T_EQ(compressed_count,9);
+    T_EQ(compressed_bytes,87408);
+    test_free(reduced);
+    r_material_edge=0;
+    compressed_count=upload_count=0;
+    h->lengths[9]--;
+    T_ASSERT(!R_LoadTextureBLP2(h,400000));
+    T_EQ(compressed_count,0); T_EQ(upload_count,0);
+    test_extension=extensions;
+    free(h);
+}
+
+TEST(renderer_texture, dense_model_generates_missing_mips_only_once) {
+    texture_t skin={.texid=44,.width=2048,.height=1024,.has_first_pixel=true};
+    generated_levels=0;
+    min_filter=GL_LINEAR_MIPMAP_LINEAR;
+    MDX_PrepareTexture(&skin);
+    T_EQ(generated_levels,0);
+    min_filter=GL_LINEAR;
+    MDX_PrepareTexture(&skin);
+    MDX_PrepareTexture(&skin);
+    T_EQ(generated_levels,1); T_EQ(min_filter,GL_LINEAR_MIPMAP_LINEAR);
+    skin.width=skin.height=256;
+    min_filter=GL_LINEAR;
+    MDX_PrepareTexture(&skin);
+    T_EQ(generated_levels,1);
+}
+
 TEST(renderer_texture, pcx_palette_upload_is_rgba) {
     uint8_t file[128 + 1 + 769] = {0};
     ri.MemAlloc = test_alloc; ri.MemFree = test_free;
@@ -3639,6 +3737,63 @@ TEST(renderer_texture, dds_channel_masks_use_the_common_upload_capabilities) {
             T_EQ(upload_pixel.a, 123);
         }
     }
+}
+
+
+TEST(renderer_model, dense_mdx_reuses_vertices_and_preserves_edges_and_skin_groups) {
+    enum { SIDE=65, N=SIDE*SIDE, COUNT=(SIDE-1)*(SIDE-1)*6 };
+    reset_registry();
+    mdxGeoset_t *geo=test_alloc(sizeof(*geo));
+    mdxModel_t model={.geosets=geo};
+    geo->num_vertices=geo->num_normals=geo->num_texcoord=geo->num_vertexGroups=N;
+    geo->num_texcoordChannels=1;
+    geo->vertices=test_alloc(N*sizeof(vec3_t));
+    geo->normals=test_alloc(N*sizeof(vec3_t));
+    geo->texcoord=test_alloc(N*sizeof(vec2_t));
+    geo->vertexGroups=test_alloc(N);
+    geo->triangles=test_alloc(COUNT*sizeof(uint16_t));
+    FOR_LOOP(i,N) {
+        int x=i%SIDE, y=i/SIDE;
+        geo->vertices[i]=(vec3_t){x,y,0};
+        geo->normals[i]=(vec3_t){0,0,1};
+        geo->texcoord[i]=(vec2_t){x/64.0f,y/64.0f};
+        if (x==64 || y==64) continue;
+        uint16_t pair[]={i,i+1,i+SIDE,i+1,i+SIDE+1,i+SIDE};
+        memcpy(geo->triangles+geo->num_triangles,pair,sizeof(pair));
+        geo->num_triangles+=6;
+    }
+    lod_upload=malloc(3*COUNT*sizeof(uint16_t));
+    lod_capacity=3*COUNT;
+    MDX_BuildBuffers(&model);
+    T_EQ(geo->num_triangles,COUNT);
+    T_ASSERT(geo->lod[0].count && geo->lod[0].count<=COUNT/2);
+    T_ASSERT(geo->lod[1].count && geo->lod[1].count<=COUNT/4);
+    T_EQ(geo->lod[0].offset,COUNT*sizeof(uint16_t));
+    T_EQ(geo->lod[1].offset,(COUNT+geo->lod[0].count)*sizeof(uint16_t));
+    T_EQ(lod_count,COUNT+geo->lod[0].count+geo->lod[1].count);
+    T_ASSERT(!memcmp(lod_upload,geo->triangles,COUNT*sizeof(uint16_t)));
+    FOR_LOOP(k,2) {
+        bool used[N]={0}, valid=true;
+        int area=0;
+        uint16_t *idx=lod_upload+geo->lod[k].offset/sizeof(*idx);
+        for (uint32_t j=0; j<geo->lod[k].count; j+=3) {
+            int a=idx[j], b=idx[j+1], c=idx[j+2];
+            if (a>=N || b>=N || c>=N) { valid=false; break; }
+            used[a]=used[b]=used[c]=true;
+            int cross=(b%SIDE-a%SIDE)*(c/SIDE-a/SIDE)-(c%SIDE-a%SIDE)*(b/SIDE-a/SIDE);
+            if (cross<=0) valid=false;
+            area+=cross;
+        }
+        T_ASSERT(valid); T_EQ(area,2*64*64);
+        FOR_LOOP(i,SIDE) T_ASSERT(used[i] && used[N-1-i] && used[i*SIDE] && used[i*SIDE+SIDE-1]);
+    }
+    /* Every edge crosses a bone group. Even far views must retain this mesh. */
+    FOR_LOOP(j,N) geo->vertexGroups[j]=(j%SIDE)%2+2*((j/SIDE)%2);
+    mdxIndexBuffer_t test={NULL,0,0};
+    mdx_append_lods(geo,&test,false);
+    T_EQ(test.used,0);
+    free(lod_upload); lod_upload=NULL;
+    MDLX_Release(&model);
 }
 
 TEST(renderer_stats, triangles_include_instanced_amplification) {
@@ -5279,7 +5434,7 @@ TEST(renderer_terrain, cliff_baker_samples_each_indexed_vertex_once_per_piece) {
     vec3_t pos[] = {{-128,0,128}, {-128,256,0}, {0,256,0}};
     vec3_t norm[] = {{1,0,0}, {1,0,0}, {1,0,0}};
     vec2_t uv[] = {{0.1f,0.2f}, {0.3f,0.4f}, {0.5f,0.6f}};
-    short tris[] = {0,1,2,2,1,0};
+    uint16_t tris[] = {0,1,2,2,1,0};
     mdxGeoset_t geo = { .num_vertices = 3, .num_triangles = 6,
         .vertices = pos, .normals = norm, .texcoord = uv, .triangles = tris };
     mdxModel_t mdx = { .geosets = &geo,
@@ -5331,7 +5486,7 @@ TEST(renderer_terrain, cliff_baker_rejects_out_of_range_triangle_indices) {
     vec3_t pos[] = {{-128,0,128}, {-128,256,0}, {0,256,0}};
     vec3_t norm[] = {{1,0,0}, {1,0,0}, {1,0,0}};
     vec2_t uv[] = {{0.1f,0.2f}, {0.3f,0.4f}, {0.5f,0.6f}};
-    short tris[] = {0,1,-1};
+    uint16_t tris[] = {0,1,-1};
     mdxGeoset_t geo = { .num_vertices = 3, .num_triangles = 3,
         .vertices = pos, .normals = norm, .texcoord = uv, .triangles = tris };
     mdxModel_t mdx = { .geosets = &geo };
@@ -5362,7 +5517,7 @@ TEST(renderer_terrain, cliff_allocation_failures_leave_caches_and_weld_recoverab
     vec3_t pos[] = {{-128,0,128}, {-128,256,0}, {0,256,0}};
     vec3_t norm[] = {{1,0,0}, {1,0,0}, {1,0,0}};
     vec2_t uv[] = {{0.1f,0.2f}, {0.3f,0.4f}, {0.5f,0.6f}};
-    short tris[] = {0,1,2};
+    uint16_t tris[] = {0,1,2};
     mdxGeoset_t geo = { .num_vertices = 3, .num_triangles = 3,
         .vertices = pos, .normals = norm, .texcoord = uv, .triangles = tris };
     mdxModel_t mdx = { .geosets = &geo };
@@ -5440,7 +5595,7 @@ TEST(renderer_terrain, cliff_segment_allocation_failures_recover_without_stale_u
         .vertices = verts, .cliffs = cliffs, .num_cliffs = 1 };
     vec3_t pos[] = {{-128,0,120}, {-128,64,120}, {-128,128,120}};
     vec3_t norm[] = {{0,0,1}, {0,0,1}, {0,0,1}};
-    vec2_t uv[3] = {0}; short tris[] = {0,1,2};
+    vec2_t uv[3] = {0}; uint16_t tris[] = {0,1,2};
     mdxGeoset_t geo = { .num_vertices = 3, .num_triangles = 3,
         .vertices = pos, .normals = norm, .texcoord = uv, .triangles = tris };
     mdxModel_t mdx = { .geosets = &geo,
@@ -5505,7 +5660,7 @@ TEST(renderer_terrain, cliff_weld_context_does_not_upload_discarded_layers) {
         .cliffs = cliffs, .num_cliffs = 1 };
     vec3_t pos[] = {{-128,0,120}, {-128,64,120}, {-128,128,120}};
     vec3_t norm[] = {{0,0,1}, {0,0,1}, {0,0,1}};
-    vec2_t uv[3] = {0}; short tris[] = {0,1,2};
+    vec2_t uv[3] = {0}; uint16_t tris[] = {0,1,2};
     mdxGeoset_t geo = { .num_vertices = 3, .num_triangles = 3,
         .vertices = pos, .normals = norm, .texcoord = uv, .triangles = tris };
     mdxModel_t mdx = { .geosets = &geo,
@@ -5530,7 +5685,7 @@ TEST(renderer_terrain, human03_high_ramp_endpoint_joins_ground_without_a_false_m
     /* The LHBA model's native high and middle endpoints, rotated by the production baker. */
     vec3_t pos[] = {{-128,256,128}, {-128,128,64}, {0,256,128}};
     vec3_t norm[] = {{0,0,1}, {0,0,1}, {0,0,1}};
-    vec2_t uv[3] = {0}; short tris[] = {0,1,2};
+    vec2_t uv[3] = {0}; uint16_t tris[] = {0,1,2};
     mdxGeoset_t geo = { .num_vertices = 3, .num_triangles = 3, .vertices = pos,
         .normals = norm, .texcoord = uv, .triangles = tris };
     mdxModel_t mdx = { .geosets = &geo, .bounds.box = { .min = {-128,0,0}, .max = {0,256,128} } };
@@ -5567,7 +5722,7 @@ TEST(renderer_terrain, cliff_baker_preserves_native_axes_uvs_and_ground_coverage
     war3map_t map = { .width = 5, .height = 5, .vertices = verts, .grounds = grounds, .num_grounds = 5 };
     vec3_t pos[] = {{-128,0,128}, {-128,256,0}, {0,256,0}}, norm[] = {{1,0,0}, {1,0,0}, {1,0,0}};
     vec2_t uv[] = {{0.1f,0.2f}, {0.3f,0.4f}, {0.5f,0.6f}};
-    short tris[] = {0,1,2};
+    uint16_t tris[] = {0,1,2};
     mdxGeoset_t geo = { .num_vertices = 3, .num_triangles = 3, .vertices = pos, .normals = norm, .texcoord = uv, .triangles = tris };
     mdxModel_t mdx = { .geosets = &geo, .bounds.box = { .min = {-128,0,0}, .max = {0,256,128} } };
     cliffData_t data = { .cliff = 1, .groundTile = MAKEFOURCC('X','s','q','d'), .rampModelDir = "CityCliffTrans", .cliffModelDir = "CityCliffs" };
@@ -5623,7 +5778,7 @@ TEST(renderer_terrain, undead04_implicit_cliff_and_ground_join) {
     /* AABB native mesh: north edge is high; exterior lip is slightly below the terrain. */
     vec3_t pos[] = {{-128,0,120}, {-128,64,120}, {-128,128,120}};
     vec3_t norm[] = {{0,0,1}, {0,0,1}, {0,0,1}};
-    vec2_t uv[3] = {0}; short tris[] = {0,1,2};
+    vec2_t uv[3] = {0}; uint16_t tris[] = {0,1,2};
     mdxGeoset_t geo = { .num_vertices = 3, .num_triangles = 3, .vertices = pos, .normals = norm, .texcoord = uv, .triangles = tris };
     mdxModel_t mdx = { .geosets = &geo, .bounds.box = { .min = {-128,0,0}, .max = {0,128,128} } };
     cliffData_t data = { .cliff = 1, .groundTile = grounds[0], .rampModelDir = "CliffTrans", .cliffModelDir = "Cliffs" };
@@ -5650,7 +5805,7 @@ TEST(renderer_terrain, undead04_cliff_material_inherits_nearby_authored_slot) {
     war3map_t map = { .tileset = 'L', .custom = 1, .width = span, .height = span, .vertices = verts,
         .grounds = grounds, .num_grounds = 7, .cliffs = cliffs, .num_cliffs = 2 };
     vec3_t pos[] = {{-128,0,120}, {-128,64,120}, {-128,128,120}}, norm[] = {{0,0,1}, {0,0,1}, {0,0,1}};
-    vec2_t uv[3] = {0}; short tris[] = {0,1,2};
+    vec2_t uv[3] = {0}; uint16_t tris[] = {0,1,2};
     mdxGeoset_t geo = { .num_vertices = 3, .num_triangles = 3, .vertices = pos, .normals = norm, .texcoord = uv, .triangles = tris };
     mdxModel_t mdx = { .geosets = &geo, .bounds.box = { .min = {-128,0,0}, .max = {0,128,128} } };
     texture_t texture = {0}; texture_t *saved = texture_load_result;
@@ -5686,7 +5841,7 @@ TEST(renderer_terrain, abyss_cliff_paints_low_corners_with_ground_and_high_corne
     war3map_t map = { .tileset = 'O', .custom = 1, .width = span, .height = span, .vertices = verts,
         .grounds = grounds, .num_grounds = 8, .cliffs = cliffs, .num_cliffs = 1 };
     vec3_t pos[] = {{-128,0,120}, {-128,64,120}, {-128,128,120}}, norm[] = {{0,0,1}, {0,0,1}, {0,0,1}};
-    vec2_t uv[3] = {0}; short tris[] = {0,1,2};
+    vec2_t uv[3] = {0}; uint16_t tris[] = {0,1,2};
     mdxGeoset_t geo = { .num_vertices = 3, .num_triangles = 3, .vertices = pos, .normals = norm, .texcoord = uv, .triangles = tris };
     mdxModel_t mdx = { .geosets = &geo, .bounds.box = { .min = {-128,0,0}, .max = {0,128,128} } };
     texture_t texture = {0}; texture_t *saved = texture_load_result;

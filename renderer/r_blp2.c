@@ -32,7 +32,7 @@ uint32_t blp2_width(struct tBLP2Header* pBLPInfos, uint32_t mipLevel) {
     // Check the mip level
     if (mipLevel >= pBLPInfos->nbMipLevels)
         mipLevel = pBLPInfos->nbMipLevels - 1;
-    return (pBLPInfos->width >> mipLevel);
+    return MAX(1u, pBLPInfos->width >> mipLevel);
 }
 
 
@@ -40,7 +40,7 @@ uint32_t blp2_height(struct tBLP2Header* pBLPInfos, uint32_t mipLevel) {
     // Check the mip level
     if (mipLevel >= pBLPInfos->nbMipLevels)
         mipLevel = pBLPInfos->nbMipLevels - 1;
-    return (pBLPInfos->height >> mipLevel);
+    return MAX(1u, pBLPInfos->height >> mipLevel);
 }
 
 uint32_t blp2_nbMipLevels(struct tBLP2Header* pBLPInfos) {
@@ -118,22 +118,92 @@ color32_t *blp2_convert(handle_t buffer, uint32_t filesize, struct tBLP2Header* 
 }
 
 
-texture_t *R_LoadTextureBLP2(handle_t data, uint32_t filesize) {
-    struct tBLP2Header* pBLPInfos = ri.MemAlloc(sizeof(struct tBLP2Header));
-    uint8_t hasMipLevels;
-    memcpy(pBLPInfos, data, sizeof(struct tBLP2Header));
-    hasMipLevels = pBLPInfos->hasMipLevels;
-    if (!hasMipLevels) {
-        pBLPInfos->nbMipLevels = 1;
-    } else {
-        pBLPInfos->nbMipLevels = 0;
-        while ((pBLPInfos->offsets[pBLPInfos->nbMipLevels] != 0) &&
-               (pBLPInfos->nbMipLevels < 16))
-        {
-            ++pBLPInfos->nbMipLevels;
+/* File-native S3TC payloads with a complete mip chain can go straight to
+ * the GPU. Keep the same first-texel contract as the software decoder. */
+typedef struct {
+    uint32_t format, block_bytes;
+    GLenum internal;
+    int decoder;
+} blp2BlockFormat_t;
+
+static blp2BlockFormat_t const *blp2_blocks(struct tBLP2Header *header) {
+    static blp2BlockFormat_t const formats[] = {
+        { BLP_FORMAT_DXT1_NO_ALPHA, 8, 0x83F0, 0 }, /* GL_COMPRESSED_RGB_S3TC_DXT1_EXT */
+        { BLP_FORMAT_DXT1_ALPHA_1,  8, 0x83F1, 1 }, /* GL_COMPRESSED_RGBA_S3TC_DXT1_EXT */
+        { BLP_FORMAT_DXT3_ALPHA_4, 16, 0x83F2, 3 }, /* GL_COMPRESSED_RGBA_S3TC_DXT3_EXT */
+        { BLP_FORMAT_DXT3_ALPHA_8, 16, 0x83F2, 3 },
+        { BLP_FORMAT_DXT5_ALPHA_8, 16, 0x83F3, 5 }, /* GL_COMPRESSED_RGBA_S3TC_DXT5_EXT */
+    };
+    uint32_t format=blp2_format(header);
+    FOR_LOOP(i,sizeof(formats)/sizeof(*formats))
+        if (formats[i].format==format) return &formats[i];
+    return NULL;
+}
+
+static bool blp2_check_levels(struct tBLP2Header *h, uint32_t size, blp2BlockFormat_t const *blocks) {
+    if (!h->nbMipLevels || !h->width || !h->height) return false;
+    FOR_LOOP(i,h->nbMipLevels) {
+        uint32_t w=blp2_width(h,i), height=blp2_height(h,i);
+        if (h->offsets[i]>size || h->lengths[i]>size-h->offsets[i]) return false;
+        if (i && blp2_width(h,i-1)==1 && blp2_height(h,i-1)==1) return false;
+        if (blocks) {
+            uint64_t bytes=(((uint64_t)w+3)/4)*(((uint64_t)height+3)/4)*blocks->block_bytes;
+            if (bytes!=h->lengths[i] || bytes>INT32_MAX) return false;
         }
     }
-    texture_t *pTexture = R_AllocateTexture(blp2_width(pBLPInfos, 0), blp2_height(pBLPInfos, 0));
+    return true;
+}
+
+static bool blp2_upload_blocks(texture_t *tex, struct tBLP2Header *h, uint8_t *data,
+                               blp2BlockFormat_t const *blocks) {
+    if (!blocks || MAX(h->width,h->height)<256 ||
+        blp2_width(h,h->nbMipLevels-1)!=1 || blp2_height(h,h->nbMipLevels-1)!=1 ||
+        !R_CvarEnabled("r_blp_compressed","1") ||
+        !SDL_GL_ExtensionSupported("GL_EXT_texture_compression_s3tc")) return false;
+    color32_t *pixel=blp2_convert_dxt(data+h->offsets[0],h,4,4,blocks->decoder);
+    tex->first_pixel=(color32_t){pixel->b,pixel->g,pixel->r,pixel->a};
+    tex->has_first_pixel=true;
+    ri.MemFree(pixel);
+    R_BindGLTexture(GL_TEXTURE_2D,tex->texid);
+    uint32_t bytes=0;
+    FOR_LOOP(i,h->nbMipLevels) {
+        R_Call(glCompressedTexImage2D,GL_TEXTURE_2D,i,blocks->internal,
+               blp2_width(h,i),blp2_height(h,i),0,h->lengths[i],data+h->offsets[i]);
+        bytes+=h->lengths[i];
+    }
+    R_Call(glTexParameteri,GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_REPEAT);
+    R_Call(glTexParameteri,GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_REPEAT);
+    R_Call(glTexParameteri,GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    R_Call(glTexParameteri,GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,h->nbMipLevels-1);
+    R_Call(glTexParameteri,GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
+    if (ri.CvarString && atoi(ri.CvarString("r_stats","0")))
+        fprintf(stderr,"[BLP_GPU] %ux%u levels=%u bytes=%u\n",h->width,h->height,h->nbMipLevels,bytes);
+    return true;
+}
+
+texture_t *R_LoadTextureBLP2(handle_t data, uint32_t filesize) {
+    struct tBLP2Header header={0};
+    if (!data || filesize<offsetof(struct tBLP2Header,palette)) return NULL;
+    memcpy(&header,data,MIN(filesize,sizeof(header)));
+    struct tBLP2Header *pBLPInfos=&header;
+    int limit=header.hasMipLevels ? 16:1;
+    header.nbMipLevels=0;
+    while (header.nbMipLevels<limit && header.offsets[header.nbMipLevels]) header.nbMipLevels++;
+    blp2BlockFormat_t const *blocks=blp2_blocks(&header);
+    if (!blp2_check_levels(&header,filesize,blocks)) {
+        fprintf(stderr,"BLP2: invalid texture size or mip layout\n");
+        return NULL;
+    }
+    uint32_t base=R_MaterialBaseMip(header.width,header.height,header.nbMipLevels);
+    if (base) {
+        header.width=blp2_width(&header,base);
+        header.height=blp2_height(&header,base);
+        header.nbMipLevels-=base;
+        memmove(header.offsets,header.offsets+base,sizeof(uint32_t)*header.nbMipLevels);
+        memmove(header.lengths,header.lengths+base,sizeof(uint32_t)*header.nbMipLevels);
+    }
+    texture_t *pTexture=R_AllocateTexture(header.width,header.height);
+    if (blp2_upload_blocks(pTexture,&header,data,blocks)) return pTexture;
     FOR_LOOP(level, blp2_nbMipLevels(pBLPInfos)) {
         uint32_t const width = blp2_width(pBLPInfos, level);
         uint32_t const height = blp2_height(pBLPInfos, level);

@@ -324,6 +324,7 @@ struct render_globals {
 
 void R_RegisterMap(cstring_t mapFileName);
 int R_RegisterTextureFile(cstring_t textureFileName);
+uint32_t R_MaterialBaseMip(uint32_t width, uint32_t height, uint32_t levels);
 texture_t *R_LoadTexture(cstring_t textureFileName);
 texture_t *R_LoadTextureStreamed(cstring_t textureFileName);
 void R_AdvanceTextureGeneration(void);

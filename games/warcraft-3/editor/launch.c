@@ -32,7 +32,19 @@ int poll_game(void) {
 #endif
 }
 
-bool launch_game(const char *base, const char *data, const char *name, bool tft, bool smoke, char *error) {
+bool launch_game(const char *base, const char *data, const char *name, bool tft, bool smoke, bool low_load, char *error) {
+    /* Use one argument list for both platforms. The test profile writes a
+     * separate config so its renderer settings never replace the normal ones. */
+    static char *const economy[] = {
+        "-config", "openrealm-low-load.cfg", "+set", "com_maxfps", "30",
+        "+set", "vid_native", "0", "+set", "vid_mode", "4",
+        "+set", "r_render_scale", "75", "+set", "r_model_detail", "0",
+        "+set", "r_texture_quality", "0", "+set", "r_unit_shadows", "0"
+    };
+    static char *const check[] = {
+        "+set", "vid_hidden", "1", "+camera", "edge", "0", "+screenshot", "64",
+        "+com_frame_limit", "85"
+    };
     char exe[2048], path[96];
     if (poll_game() == 1) {
         strcpy(error, "Close the running test match before starting another.");
@@ -44,21 +56,31 @@ bool launch_game(const char *base, const char *data, const char *name, bool tft,
     }
     snprintf(path, sizeof(path), "Maps/Editor/%s.%s", name, tft ? "w3x" : "w3m");
     strcpy(error, "Could not launch openwarcraft3 beside the editor.");
+    char *args[7 + sizeof(economy)/sizeof(*economy) + sizeof(check)/sizeof(*check)] =
+        {exe, "-data", (char *)data, tft ? "-tft":"-roc"};
+    int count=4;
+    if (low_load) {
+        memcpy(args+count,economy,sizeof(economy));
+        count+=sizeof(economy)/sizeof(*economy);
+    }
+    args[count++]="+map";
+    args[count++]=path;
+    if (smoke) memcpy(args+count,check,sizeof(check));
 #ifdef _WIN32
     STARTUPINFOA info = {0};
     info.cb = sizeof(info);
-    char args[8192];
+    char command[8192];
     snprintf(exe, sizeof(exe), "%sopenwarcraft3.exe", base);
-    snprintf(args, sizeof(args), "\"%s\" -data \"%s\" -%s +map %s%s", exe, data, tft ? "tft" : "roc", path,
-             smoke ? " +set vid_hidden 1 +camera edge 0 +screenshot 64 +com_frame_limit 85" : "");
-    if (!CreateProcessA(exe, args, NULL, NULL, FALSE, 0, NULL, NULL, &info, &child)) return false;
+    int length=snprintf(command,sizeof(command),"\"%s\" -data \"%s\"",exe,data);
+    for (int i=3; args[i]; i++) {
+        if (length<0 || (size_t)length>=sizeof(command)) return false;
+        length+=snprintf(command+length,sizeof(command)-length," %s",args[i]);
+    }
+    if (length<0 || (size_t)length>=sizeof(command)) return false;
+    if (!CreateProcessA(exe, command, NULL, NULL, FALSE, 0, NULL, NULL, &info, &child)) return false;
     CloseHandle(child.hThread);
 #else
     snprintf(exe, sizeof(exe), "%sopenwarcraft3", base);
-    char *args[] = {exe, "-data", (char *)data, tft ? "-tft" : "-roc", "+map", path,
-                    "+set", "vid_hidden", "1", "+camera", "edge", "0", "+screenshot", "64",
-                    "+com_frame_limit", "85", NULL};
-    if (!smoke) args[6] = NULL;
     pid_t pid;
     if (posix_spawn(&pid, exe, NULL, NULL, args, environ)) return false;
     child = pid;

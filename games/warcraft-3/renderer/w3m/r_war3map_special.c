@@ -552,7 +552,7 @@ TEST(wc3_terrain, orcx01_cave_vertices_follow_raw_height_and_keep_stacked_walls)
     vec3_t normals[] = {{0,0,1}, {1,0,0}, {0,0,1}, {1,0,0}};
     vec2_t uvs[8] = {{.998047f,.001953f}, {0,0}, {1,1}, {.2f,.3f},
         {.615494f,.979932f}, {0,1}, {1,0}, {.7f,.8f}};
-    short triangles[] = {0,1,2};
+    uint16_t triangles[] = {0,1,2};
     mdxGeoset_t geoset = {.vertices=positions, .num_vertices=4, .normals=normals,
         .texcoord=uvs, .num_texcoord=4, .num_texcoordChannels=2,
         .triangles=triangles, .num_triangles=3};

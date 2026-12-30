@@ -26,6 +26,21 @@ build/bin/openwarcraft3 -data "$data" -roc +map Maps/Editor/AlderFord.w3m
 build/bin/openwarcraft3 -data "$data" -tft +map Maps/Editor/AlderFord.w3x
 ```
 
+## Test on a smaller laptop
+
+Launch `build/bin/worldeditor -data "$data" -tft --low-load` or toggle **Low load**
+with Ctrl+L on the map screen. The next F5 test uses a separate
+`openrealm-low-load.cfg`, a 30 FPS ceiling, smaller model textures where the
+asset provides mipmaps, earlier mesh simplification and no unit shadows.
+The 1280×720 interface stays sharp while the 3D view renders at 960×540.
+The toggle applies to both editions and leaves the saved map unchanged.
+Close the match, toggle again and press F5 to compare with regular settings.
+The editor fits its initial window to the available desktop.
+
+See [performance measurements](performance.md) for the equivalent standalone
+command and [model texture memory](memory.md#model-texture-memory) for asset advice.
+Keep the Windows DLLs next to both executables when packaging a portable build.
+
 ## Create a spell and try it in a match
 
 Launch the editor with an encounter near the first player's base.

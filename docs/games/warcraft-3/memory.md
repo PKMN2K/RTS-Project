@@ -1,5 +1,28 @@
 # WC3 Human02 memory investigation
 
+## Model texture memory
+
+Set `r_texture_quality` before loading a map. In `renderer/r_texture.c`,
+`R_RegisterTextureFile` scopes a maximum edge to the material load. BLP1,
+BLP2 and DDS start at the first authored mip within 512 pixels on low (0)
+or 1024 on medium (1). Full (2) starts at the source level. Short chains
+stop at their last level. Supply complete mip chains when exporting assets.
+Single-level images keep their original dimensions. Direct terrain and UI
+loads do not set this budget. A shared cached path keeps the first upload.
+Restart the game to compare quality levels reliably.
+
+When S3TC is available, `renderer/r_blp2.c` can send complete BC1, BC2 and
+BC3 chains of at least 256 pixels on the longest retained edge directly to
+the GPU. Set `r_blp_compressed 0` to force decoding. A 1024×1024 BC3 chain
+takes 1,398,128 bytes, or 349,552 bytes starting at 512×512. Expanding
+the full chain to RGBA8 takes 5,592,404 bytes. Count each shared texture
+once. Driver allocation overhead and process memory are separate quantities.
+For eligible uncompressed MDX images at least 512 pixels across with only
+linear filtering, `r_mdx_load.c` generates mipmaps once at registration
+to reduce distant shimmer. Disable that path with `r_mdx_mips 0`.
+
+See [the performance test](performance.md) for a controlled comparison.
+
 ## Baseline and method
 
 Measured on Apple M1 / macOS 26.5.2 at `1ec256a6`, after the two server/entity allocation reductions.

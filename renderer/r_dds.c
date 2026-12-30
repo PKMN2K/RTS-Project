@@ -52,6 +52,7 @@ texture_t *R_LoadTextureDDS(handle_t data, uint32_t filesize) {
     bool const isRGB    = (flags & 0x40) != 0;
 
     uint32_t pixelOffset = headerSize + 4;
+    uint32_t base=R_MaterialBaseMip(width,height,mipMapCount);
 
     texture_t *texture = ri.MemAlloc(sizeof(texture_t));
     R_Call(glGenTextures, 1, &texture->texid);
@@ -83,7 +84,7 @@ texture_t *R_LoadTextureDDS(handle_t data, uint32_t filesize) {
         }
 
         R_Call(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-        R_Call(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, mipMapCount - 1);
+        R_Call(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, mipMapCount-base-1);
         R_Call(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
 
         uint32_t offset = 0, w = width, h = height;
@@ -94,11 +95,13 @@ texture_t *R_LoadTextureDDS(handle_t data, uint32_t filesize) {
                 fprintf(stderr,"DDS: truncated compressed level %u (%ux%u)\n",i,w,h);
                 R_DeleteGLTextures(1,&texture->texid); ri.MemFree(texture); return NULL;
             }
-            R_Call(glCompressedTexImage2D, GL_TEXTURE_2D, i, format, w, h, 0, size, buf + pixelOffset + offset);
+            if (i>=base) {
+                R_Call(glCompressedTexImage2D, GL_TEXTURE_2D, i-base, format, w, h, 0, size, buf + pixelOffset + offset);
+            }
             offset += size;
             w=MAX(1,w/2); h=MAX(1,h/2);
         }
-        R_Call(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, mipMapCount - 1);
+        R_Call(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, mipMapCount-base-1);
     } else if (isRGB || (flags & 0x20000)) { /* RGB or luminance */
         GLint internalFormat;
         GLenum format;
@@ -132,8 +135,8 @@ texture_t *R_LoadTextureDDS(handle_t data, uint32_t filesize) {
         }
 
         R_Call(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-        R_Call(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, mipMapCount ? mipMapCount - 1 : 0);
-        R_Call(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mipMapCount > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+        R_Call(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, mipMapCount-base-1);
+        R_Call(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, mipMapCount-base > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
 
         uint32_t offset = 0, w = width, h = height;
         uint32_t levels = mipMapCount > 0 ? mipMapCount : 1;
@@ -141,22 +144,27 @@ texture_t *R_LoadTextureDDS(handle_t data, uint32_t filesize) {
             uint8_t *pixels = NULL;
             if (w == 0 || h == 0) { levels--; continue; }
             uint32_t pitch = w * bpp;
+            if (i<base) {
+                offset+=pitch*h;
+                w=MAX(1,w/2); h=MAX(1,h/2);
+                continue;
+            }
             if (swap_rb) {
                 pixels = ri.MemAlloc(pitch * h); memcpy(pixels, buf + pixelOffset + offset, pitch * h);
                 R_SwapRedBlue(pixels, w * h, bpp);
             }
             /* 32-bit DDS masks describe source bytes; share BLP's capability-aware upload policy. */
             if (bpp == 4) {
-                R_LoadTextureMipLevel(texture, &(texMip_t){ buf + pixelOffset + offset, w, h, i, format == BZ_GL_BGRA ? PIXEL_BGRA : PIXEL_RGBA });
+                R_LoadTextureMipLevel(texture, &(texMip_t){ buf + pixelOffset + offset, w, h, i-base, format == BZ_GL_BGRA ? PIXEL_BGRA : PIXEL_RGBA });
             } else {
-                R_Call(glTexImage2D, GL_TEXTURE_2D, i, internalFormat, w, h, 0, format, type, pixels ? pixels : buf + pixelOffset + offset);
+                R_Call(glTexImage2D, GL_TEXTURE_2D, i-base, internalFormat, w, h, 0, format, type, pixels ? pixels : buf + pixelOffset + offset);
             }
             SAFE_DELETE(pixels, ri.MemFree);
             offset += pitch * h;
             w = MAX(w / 2, 1);
             h = MAX(h / 2, 1);
         }
-        R_Call(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels - 1);
+        R_Call(glTexParameteri, GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, levels-base-1);
     } else {
         DDS_UnsupportedOnce();
         R_DeleteGLTextures(1, &texture->texid);
@@ -165,8 +173,8 @@ texture_t *R_LoadTextureDDS(handle_t data, uint32_t filesize) {
     }
 
     if (!dds) dds = texture;
-    texture->width = width;
-    texture->height = height;
+    texture->width = MAX(1u,width>>base);
+    texture->height = MAX(1u,height>>base);
     return texture;
 }
 

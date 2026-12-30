@@ -294,8 +294,24 @@ void R_ReclaimStreamedTextures(uint32_t keep_recent) {
     if (freed) fprintf(stderr, "R_ReclaimStreamedTextures: freed %u stale streaming textures (gen %u)\n", freed, r_stream_generation);
 }
 
+/* Scope the budget to material registration. Direct UI and terrain loads
+ * have their own pixel and atlas contracts. Never discard the last mip. */
+static uint32_t r_material_edge;
+uint32_t R_MaterialBaseMip(uint32_t width, uint32_t height, uint32_t levels) {
+    uint32_t level=0, edge=MAX(width,height);
+    while (r_material_edge && edge>r_material_edge && level+1<levels) {
+        level++;
+        edge>>=1;
+    }
+    return level;
+}
+
 int R_RegisterTextureFile(char const *textureFileName) {
+    uint32_t saved=r_material_edge;
+    int quality=ri.CvarString ? atoi(ri.CvarString("r_texture_quality","2")) : 2;
+    r_material_edge=quality==0 ? 512 : quality==1 ? 1024 : 0;
     texture_t *tex = (texture_t *)R_LoadTexture(textureFileName);
+    r_material_edge=saved;
     if (tex) {
         /* The cache can return an existing node; the old unbraced macro call always reassigned the head. */
         if (!R_FindTextureByID(tex->texid)) {
