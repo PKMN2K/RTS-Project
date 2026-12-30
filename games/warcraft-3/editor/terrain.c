@@ -1,6 +1,7 @@
 /* Native terrain projects retain all scenario payloads, including unknown imports.
  * Only grid cells explicitly painted by the author are changed. */
 #include "terrain.h"
+#include "media.h"
 #include "common/mpq.h"
 #include <errno.h>
 #include <math.h>
@@ -171,7 +172,20 @@ static bool index_map(terrain_t *m, handle_t arc, uint32_t blocks) {
         if (size>MAX_MAP_BYTES || total>3*MAX_MAP_BYTES) return false;
         s->member[m->members++]=n;
     }
-    return accounted+m->members==blocks;
+    if (accounted+m->members!=blocks) return false;
+    mediaList_t list;
+    if (!media_read(arc,&m->book,&list)) return false;
+    /* Remove exactly the assets owned by this book from the opaque copy set.
+     * Any unrelated scenario imports must survive edits unchanged. */
+    for (int i=0;i<list.count;i++) {
+        for (char *p=list.file[i];*p;p++) if (*p=='\\') *p='/';
+        int j=0;
+        while (j<m->members && strcasecmp(list.file[i],s->member[j])) j++;
+        if (j==m->members) return false;
+        m->members--;
+        memmove(s->member+j,s->member+j+1,(m->members-j)*sizeof(*s->member));
+    }
+    return true;
 }
 
 static bool parse_grids(terrain_t *m, handle_t arc) {
@@ -440,9 +454,10 @@ static bool transfer_map(const terrain_t *m, handle_t target, bool verify) {
         uint32_t size=ore_size(&m->book);
         if (verify) {
             buffer_t copy=read_member(target,ORE_MEMBER,size);
-            ok=copy.size==size && !memcmp(copy.bytes,&m->book,size);
+            mediaList_t list;
+            ok=copy.size==size && !memcmp(copy.bytes,&m->book,size) && media_read(target,&m->book,&list);
             free(copy.bytes);
-        } else ok=SFileAddFileFromBuffer(target,ORE_MEMBER,&m->book,size);
+        } else ok=SFileAddFileFromBuffer(target,ORE_MEMBER,&m->book,size) && media_write(target,&m->book,MAX_MEMBERS-m->members-3);
     }
     SFileCloseArchive(source);
     return ok;
@@ -493,7 +508,7 @@ bool terrain_save(terrain_t *m, const char *data, const char *name, bool replace
     buffer_t copy={0};
     handle_t arc;
     strcpy(error,"Could not save every map file. The original is unchanged.");
-    if (SFileCreateArchive(tmp,0,m->members+3,&arc)) {
+    if (SFileCreateArchive(tmp,0,m->members+3+MEDIA_MAX,&arc)) {
         bool written=transfer_map(m,arc,false);
         if (SFileCloseArchive(arc) && written && keep_prefix(m,tmp)) {
             copy=read_disk(tmp);

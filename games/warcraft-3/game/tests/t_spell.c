@@ -429,6 +429,40 @@ TEST(wc3_spell, authored_module_links_resolve_before_grant_and_cast) {
     S_InstallBook(NULL);
 }
 
+/* A higher row number starts first. Two branches converge on a conditional
+ * heal only after the last damage pulse. Test both exact and skipped ticks. */
+TEST(wc3_spell, authored_wired_fork_join_and_custom_art) {
+    for (int late=0;late<=1;late++) {
+        oreBook_t b={0};
+        edict_t *caster=book_test_caster(0,&b);
+        edict_t *enemy=book_test_target(1,250,0);
+        oreSpell_t *s=b.spell;
+        s->delivery=ORE_INSTANT;
+        s->step[0]=(oreStep_t){ORE_HEAL,ORE_PRIMARY,ORE_ENEMY,40,0,0,1,0,1,ORE_BELOW_HALF};
+        s->step[1]=(oreStep_t){ORE_DAMAGE,ORE_PRIMARY,ORE_ENEMY,70,0,1,2,3,1,ORE_ALWAYS};
+        s->step[2]=(oreStep_t){ORE_BURN,ORE_PRIMARY,ORE_ENEMY,17,0,2,1,0,1,ORE_ALWAYS};
+        b.graph[0]=(oreGraph_t){.wired=1,.prev={6,ORE_ROOT,ORE_ROOT}};
+        b.media[0][ORE_ICON]=(oreMedia_t){ORE_PREFIX "12345678.tga","Cloud"};
+        T_ASSERT(S_InstallBook(&b));
+        T_STREQ(S_AuthoredText("Zs01",STR_ART),ORE_PREFIX "12345678.tga");
+        S_GrantBook(caster);
+        T_ASSERT(unit_issuetargetorder(caster,"Zs01",enemy));
+        edict_t *fx=book_test_effect();
+        T_NOT_NULL(fx);
+        if (fx) {
+            if (!late) {
+                level.time=1300; G_RunEntity(fx);
+                T_ASSERT(enemy->health.value==430 && enemy->mana.value==63 && fx->inuse);
+            }
+            level.time=late ? 2400 : 1400; G_RunEntity(fx);
+            T_ASSERT(enemy->health.value==400 && enemy->mana.value==63 && !book_test_effect());
+        }
+        b.graph[0].prev[2]=1;
+        T_ASSERT(!S_InstallBook(&b));
+        S_InstallBook(NULL);
+    }
+}
+
 TEST(wc3_spell, authored_homing_tracks_movement_and_rejects_slot_reuse) {
     for (int reuse=0;reuse<2;reuse++) {
         oreBook_t book={0};

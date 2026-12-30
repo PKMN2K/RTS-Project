@@ -379,7 +379,7 @@ test-menu: $(BIN_DIR)/mdxtool$(EXE_EXT)
 
 # The editor writes playable maps directly. Only Test Map needs the game binary.
 WC3_EDITOR := $(BIN_DIR)/worldeditor$(EXE_EXT)
-WC3_EDITOR_CORE := $(WC3_DIR)/editor/document.c $(WC3_DIR)/editor/archive.c $(WC3_DIR)/editor/terrain.c common/mpq.c vendor/blast/blast.c
+WC3_EDITOR_CORE := $(WC3_DIR)/editor/media.c $(WC3_DIR)/editor/media.h $(WC3_DIR)/editor/document.c $(WC3_DIR)/editor/archive.c $(WC3_DIR)/editor/terrain.c common/mpq.c vendor/blast/blast.c
 WC3_EDITOR_HEADERS := $(WC3_DIR)/common/editor_spells.h $(WC3_DIR)/editor/editor.h $(WC3_DIR)/editor/terrain.h common/mpq.h
 WC3_PANEL_TEST := $(BIN_DIR)/test_ability_panel$(EXE_EXT)
 WC3_EDITOR_TEST := $(BIN_DIR)/test_wc3_editor$(EXE_EXT)
@@ -389,15 +389,18 @@ wc3-editor: $(WC3_EDITOR)
 	@mkdir -p $(BIN_DIR)/fonts
 	@cp games/breakwater/godot/fonts/Barlow-*.ttf games/breakwater/godot/fonts/OFL.txt $(BIN_DIR)/fonts/
 
+ifeq ($(OS),Windows_NT)
+WC3_DIALOG_LIBS := -lcomdlg32
+endif
 WC3_PANEL := $(WC3_DIR)/editor/spell_panel.c $(WC3_DIR)/editor/spell_panel.h $(WC3_DIR)/editor/art.c $(WC3_DIR)/editor/desktop.h $(WC3_EDITOR_CORE) $(WC3_EDITOR_HEADERS)
 $(WC3_EDITOR): $(WC3_DIR)/editor/main.c $(WC3_DIR)/editor/launch.c $(WC3_PANEL) | $(BIN_DIR)
-	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^) $(LDFLAGS) $(LIBS) -lz -lm
+	$(CC) $(CFLAGS) -o $@ $(filter %.c,$^) $(LDFLAGS) $(LIBS) -lz -lm $(WC3_DIALOG_LIBS)
 
 $(WC3_EDITOR_TEST): $(WC3_TEST_DIR)/test_editor.c $(WC3_EDITOR_CORE) $(WC3_EDITOR_HEADERS) | $(BIN_DIR)
 	$(CC) $(CFLAGS) -UNDEBUG -o $@ $(filter %.c,$^) $(LDFLAGS) -lz -lm
 
 $(WC3_PANEL_TEST): $(WC3_TEST_DIR)/test_ability_panel.c $(WC3_PANEL) | $(BIN_DIR)
-	$(CC) $(CFLAGS) -UNDEBUG -o $@ $(filter %.c,$^) $(LDFLAGS) $(LIBS) -lz -lm
+	$(CC) $(CFLAGS) -UNDEBUG -o $@ $(filter %.c,$^) $(LDFLAGS) $(LIBS) -lz -lm $(WC3_DIALOG_LIBS)
 
 test-wc3-editor: $(WC3_EDITOR_TEST) $(WC3_PANEL_TEST) wc3-editor
 	@dir=$$(mktemp -d) && trap 'rm -rf "$$dir"' EXIT && SDL_VIDEODRIVER=dummy $(WC3_PANEL_TEST) "$$dir"

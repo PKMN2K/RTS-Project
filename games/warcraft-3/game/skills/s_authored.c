@@ -4,7 +4,9 @@
 
 typedef struct {
     oreSpell_t def;
-    oreLook_t look;
+    orePlan_t plan;
+    oreMedia_t media[ORE_MEDIA];
+    const char *icon, *missile, *impact;
     AbilityData_t row;
     char description[256];
 } authoredSpell_t;
@@ -63,7 +65,7 @@ cstring_t S_AuthoredText(cstring_t category, cstring_t field) {
     int i=s-authored;
     if (!strcmp(field,STR_TIP) || !strcmp(field,"Name")) return s->def.name;
     if (!strcmp(field,STR_UBERTIP)) return s->description;
-    if (!strcmp(field,STR_ART)) return spell_icon_path[s->def.art];
+    if (!strcmp(field,STR_ART)) return s->icon;
     if (!strcmp(field,STR_BUTTONPOS)) return positions[i];
     if (!strcmp(field,STR_HOTKEY)) return keys[i];
     return NULL;
@@ -81,7 +83,14 @@ bool S_InstallBook(const oreBook_t *book) {
         if (G_AbilityData(authored_ids[i])->id==authored_ids[i]) return false;
         authoredSpell_t *entry=authored+i;
         entry->def=ore_resolve(&nodes,i);
-        entry->look=ore_look(&nodes,i);
+        const uint8_t *ref=nodes.node[i].ref;
+        if (ore_plan(&entry->def,&nodes.graph[ref[ORE_EFFECTS]],&entry->plan)) return false;
+        oreLook_t look=ore_look(&nodes,i);
+        for (int k=0;k<ORE_MEDIA;k++) entry->media[k]=nodes.media[k==ORE_ICON ? i : ref[ORE_VISUAL]][k];
+        const char *icon=entry->media[ORE_ICON].file, *shot=entry->media[ORE_SHOT].file, *hit=entry->media[ORE_HIT].file;
+        entry->icon=*icon ? icon : spell_icon_path[entry->def.art];
+        entry->missile=*shot ? shot : spell_missile[look.missile];
+        entry->impact=*hit ? hit : spell_impact[look.impact];
         const oreSpell_t *s=&entry->def;
         entry->row.id=authored_ids[i];
         entry->row.code=MAKEFOURCC('A','N','c','l');
@@ -102,8 +111,8 @@ bool S_InstallBook(const oreBook_t *book) {
         const char *actions[]={"","Damage","Heal","Stun","Mana burn","Mana gain"};
         size_t used=snprintf(entry->description,sizeof(entry->description),
             "%s | Range %u | Cooldown %.1f s",modes[s->delivery],s->range*50,s->cooldown*0.1);
-        FOR_LOOP(j,ORE_STEPS) {
-            const oreStep_t *e=&s->step[j];
+        FOR_LOOP(j,entry->plan.count) {
+            const oreStep_t *e=&s->step[entry->plan.order[j]];
             if (!e->kind) continue;
             if (e->scope==ORE_RADIUS) row->area=MAX(row->area,e->radius*25);
             if (used<sizeof(entry->description))
@@ -216,7 +225,7 @@ static void authored_pulse(const authoredSpell_t *entry, const oreStep_t *e, edi
         if (u->spawn_time!=births[i] || !authored_valid(caster,u,e->relation,s->layer) ||
             !authored_condition(e,u)) continue;
         if (e->scope==ORE_CHAIN)
-            G_SpawnModelEffect(spell_impact[entry->look.impact],&u->s.origin2,NULL,NULL,true);
+            G_SpawnModelEffect(entry->impact,&u->s.origin2,NULL,NULL,true);
         authored_apply(e,caster,u);
     }
 }
@@ -305,16 +314,17 @@ void S_AuthoredThink(edict_t *fx) {
     }
     uint32_t elapsed=G_Time()-state->spell_impact;
     /* A long frame can cross multiple deadlines. Run the earliest outstanding
-     * pulse first and use editor order as the tie breaker. At most 50 pulses. */
+     * pulse first. Ties follow wiring, then editor order. At most 50 pulses. */
     bool visual=false;
     for (;;) {
         int next=-1;
         uint32_t deadline=UINT32_MAX;
-        FOR_LOOP(i,ORE_STEPS) {
+        FOR_LOOP(k,entry->plan.count) {
+            int i=entry->plan.order[k];
             const oreStep_t *e=s->step+i;
             uint32_t done=(state->spell_pulses>>(4*i))&15;
             if (!e->kind || done>=e->repeat) continue;
-            uint32_t due=(e->delay+done*e->interval)*100u;
+            uint32_t due=(entry->plan.start[i]+done*e->interval)*100u;
             if (due<deadline) { deadline=due; next=i; }
         }
         if (next<0) { G_FreeEdict(fx); return; }
@@ -322,7 +332,7 @@ void S_AuthoredThink(edict_t *fx) {
         const oreStep_t *e=s->step+next;
         state->spell_pulses+=1u<<(4*next);
         if (!visual && e->scope!=ORE_CHAIN) {
-            G_SpawnModelEffect(spell_impact[entry->look.impact],&state->spell_aim,NULL,NULL,true);
+            G_SpawnModelEffect(entry->impact,&state->spell_aim,NULL,NULL,true);
             visual=true;
         }
         authored_pulse(entry,e,caster,S_SpellProjectileTarget(fx),state->spell_aim);
@@ -346,7 +356,7 @@ void S_AuthoredCast(edict_t *caster, uint32_t code, spellTarget_t target) {
     fx->s.player=caster->s.player;
     fx->think=S_AuthoredThink;
     if (s->delivery!=ORE_INSTANT) {
-        fx->s.model=G_RegisterModel(spell_missile[entry->look.missile]);
+        fx->s.model=G_RegisterModel(entry->missile);
         G_InheritUnitTeamColor(fx,caster);
         G_StartProjectilePresentation(fx);
     }

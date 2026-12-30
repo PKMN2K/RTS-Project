@@ -2,6 +2,7 @@
 #include "games/warcraft-3/editor/editor.h"
 #include "common/mpq.h"
 #include "games/warcraft-3/editor/terrain.h"
+#include "../editor/media.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -79,6 +80,13 @@ static void test_import(const char *dir, bool tft) {
     ore_preset(&book,1,1);
     ore_preset(&book,0,0);
     ore_link(&book,0,1,ORE_VISUAL);
+    char local[1024];
+    snprintf(local,sizeof(local),"%s/map-icon.tga",dir);
+    uint8_t pixel[22]={0,0,2,0,0,0,0,0,0,0,0,0,1,0,1,0,32,40,42,130,20,255};
+    FILE *asset=fopen(local,"wb");
+    assert(asset && fwrite(pixel,1,sizeof(pixel),asset)==sizeof(pixel) && !fclose(asset));
+    assert(media_assign(&book,0,(mediaInput_t){local,ORE_ICON,NULL},err));
+    assert(!remove(local));
     book.spell[1].cost=31;
     book.spell[1].step[0].condition=ORE_HAS_MANA;
     terrain_edit_book(m,&book);
@@ -88,6 +96,7 @@ static void test_import(const char *dir, bool tft) {
     assert(!terrain_save(m,dir,"Imported",false,err));
     assert(terrain_undo(m) && terrain_dirty(m) && terrain_redo(m) && !terrain_dirty(m));
     terrain_free(m);
+    media_reset();
     snprintf(path,sizeof(path),"%s/Maps/Editor/Imported.%s",dir,suffix);
     m=terrain_open(path,NULL,tft,err);
     assert(m && m->project && !terrain_dirty(m));
@@ -109,8 +118,18 @@ static void test_import(const char *dir, bool tft) {
     assert(SFileReadFile(file,bytes,8,&got,NULL) && got==8 && !memcmp(bytes,"original",8));
     SFileCloseFile(file);
     SFileCloseArchive(arc);
+    uint32_t size;
+    assert(media_bytes(book.media[0][ORE_ICON].file,&size) && size==sizeof(pixel));
+    oreBook_t clean=book;
+    clean.media[0][ORE_ICON]=(oreMedia_t){0};
+    terrain_edit_book(m,&clean);
     assert(terrain_paint(m,4,3,T_ALLOW));
     assert(terrain_save(m,dir,"Imported",true,err));
+    assert(SFileOpenArchive(path,0,0,&arc));
+    assert(!SFileOpenFileEx(arc,book.media[0][ORE_ICON].file,0,&file));
+    assert(SFileOpenFileEx(arc,"art/custom.blp",0,&file));
+    SFileCloseFile(file);
+    SFileCloseArchive(arc);
     FILE *changed=fopen(path,"ab");
     assert(changed && fputc(1,changed)==1);
     fclose(changed);
@@ -215,7 +234,115 @@ static void test_modules(void) {
     }
 }
 
+/* Real uncompressed TGA, plus a model container with a relative texture.
+ * Loading again after both sources vanish must populate a fresh cache. */
+static void test_media(const char *dir, bool tft) {
+    char icon[1024], model[1024], err[ERROR_SIZE];
+    snprintf(icon,sizeof(icon),"%s/pixel.tga",dir);
+    snprintf(model,sizeof(model),"%s/test.mdx",dir);
+    uint8_t tga[22]={0,0,2,0,0,0,0,0,0,0,0,0,1,0,1,0,32,40,55,120,210,255};
+    FILE *file=fopen(icon,"wb");
+    assert(file && fwrite(tga,1,sizeof(tga),file)==sizeof(tga) && !fclose(file));
+    oreBook_t b={0};
+    ore_preset(&b,0,0);
+    ore_preset(&b,1,1);
+    oreMedia_t *m=b.media[0];
+    assert(!media_import(m+1,(mediaInput_t){icon,ORE_SHOT,NULL},err));
+    assert(media_import(m,(mediaInput_t){icon,ORE_ICON,NULL},err));
+    uint8_t mdx[4+12+380+276+387]={0};
+    memcpy(mdx,"MDLXVERS\x04\0\0\0\x20\x03\0\0MODL\x74\x01",22);
+    memcpy(mdx+396,"TEXS\x0c\x01",6);
+    memcpy(mdx+408,"pixel.tga",9);
+    memcpy(mdx+672,"PRE2\x7b\x01\0\0\x7b\x01",10);
+    file=fopen(model,"wb");
+    assert(file && fwrite(mdx,1,sizeof(mdx),file)==sizeof(mdx) && !fclose(file));
+    assert(media_import(m+1,(mediaInput_t){model,ORE_SHOT,NULL},err));
+    m[2]=m[1];
+    ore_link(&b,1,0,ORE_VISUAL);
+    ore_copy(&b,1,1,ORE_VISUAL);
+    assert(!strcmp(b.media[1][1].file,m[1].file));
+    assert(!remove(icon));
+    oreMedia_t prev=m[1];
+    assert(!media_import(m+1,(mediaInput_t){model,ORE_SHOT,NULL},err));
+    assert(!memcmp(&prev,m+1,sizeof(prev)));
+    /* The malformed container must leave both the active reference and old
+     * texture data intact, even when it has a matching extension. */
+    file=fopen(model,"wb");
+    assert(file && fwrite(mdx,1,sizeof(mdx)-1,file)==sizeof(mdx)-1 && !fclose(file));
+    assert(!media_import(m+1,(mediaInput_t){model,ORE_SHOT,NULL},err));
+    assert(!memcmp(&prev,m+1,sizeof(prev)));
+    assert(!remove(model));
+    static document_t doc;
+    new_map(&doc,tft,true);
+    b.graph[0]=(oreGraph_t){.wired=1,.prev={ORE_ROOT,1},.x={5,46},.y={8,54}};
+    edit_book(&doc,&b);
+    assert(save_map(dir,"Wired",&doc.map,NULL,err));
+    media_reset();
+    map_t check;
+    assert(load_map(dir,"Wired",tft,&check,err) && !memcmp(&check,&doc.map,sizeof(check)));
+    uint32_t size;
+    const uint8_t *bytes=media_bytes(m[1].file,&size);
+    assert(bytes && size==sizeof(mdx) && !strcmp((const char *)bytes+408,m[0].file));
+    assert(save_map(dir,"Wired",&doc.map,&check,err));
+    /* A cached model must never hide a damaged or missing archive member. */
+    char damaged[1024];
+    snprintf(damaged,sizeof(damaged),"%s/broken.mpq",dir);
+    handle_t arc;
+    assert(SFileCreateArchive(damaged,0,16,&arc));
+    assert(SFileAddFileFromBuffer(arc,m[0].file,tga,sizeof(tga)));
+    assert(SFileAddFileFromBuffer(arc,m[1].file,mdx,sizeof(mdx)));
+    assert(SFileCloseArchive(arc) && SFileOpenArchive(damaged,0,0,&arc));
+    mediaList_t list;
+    assert(!media_read(arc,&b,&list));
+    assert(SFileCloseArchive(arc) && !remove(damaged));
+    assert(undo(&doc) && !ore_present(&doc.map.book));
+    assert(redo(&doc) && !ore_validate(&doc.map.book));
+    media_reset();
+}
+
+static void test_wires(void) {
+    oreBook_t b={0}, copy;
+    ore_preset(&b,0,0);
+    ore_preset(&b,3,3);
+    /* OSP2 files expand with implicit parallel roots and no visual overrides. */
+    memcpy(b.version,"OSP2",4);
+    assert(ore_size(&b)==624 && ore_decode(&copy,&b,624));
+    assert(!ore_decode(&copy,&b,sizeof(b)));
+    ore_upgrade(&b);
+    oreGraph_t *g=&b.graph[0];
+    oreSpell_t *s=b.spell;
+    orePlan_t plan;
+    assert(!ore_plan(s,g,&plan) && plan.start[0]==0 && plan.start[1]==0);
+    s->step[2]=s->step[3]=s->step[0];
+    s->step[3].repeat=3;
+    s->step[3].interval=255;
+    s->step[2].delay=51;
+    s->step[1].delay=3;
+    *g=(oreGraph_t){.wired=1,.prev={2,12,ORE_ROOT,ORE_ROOT}};
+    assert(!ore_plan(s,g,&plan) && plan.start[1]==513 && plan.start[0]==513);
+    assert(plan.order[2]==1 && plan.order[3]==0);
+    assert(!ore_validate(&b));
+    ore_link(&b,3,0,ORE_EFFECTS);
+    ore_copy(&b,3,3,ORE_EFFECTS);
+    assert(!memcmp(g,&b.graph[b.node[3].ref[ORE_EFFECTS]],sizeof(*g)));
+    g->prev[2]=1;
+    assert(ore_validate(&b));
+    g->prev[2]=0;
+    assert(ore_validate(&b));
+    g->prev[2]=16;
+    assert(ore_validate(&b));
+    g->prev[2]=0x80;
+    assert(ore_validate(&b));
+    g->prev[2]=ORE_ROOT;
+    assert(!ore_validate(&b));
+    strcpy(b.media[0][ORE_ICON].file,"../other.tga");
+    assert(ore_validate(&b));
+    ore_preset(&b,0,1);
+    assert(!ore_validate(&b) && !b.graph[0].wired);
+}
+
 int main(int argc, char **argv) {
+    test_wires();
     test_modules();
     if (argc==3) return check_installation(argv[1],argv[2]);
     char err[256];
@@ -261,6 +388,11 @@ int main(int argc, char **argv) {
         ore_upgrade(&doc.map.book);
         ore_preset(&doc.map.book,3,3);
         ore_link(&doc.map.book,3,0,ORE_EFFECTS);
+        memcpy(doc.map.book.version,"OSP2",4);
+        assert(save_map(argv[1],"River",&doc.map,&loaded,err));
+        assert(load_map(argv[1],"River",tft,&loaded,err) && ore_size(&loaded.book)==ORE_V2_SIZE);
+        ore_upgrade(&doc.map.book);
+        assert(doc.map.book.node[3].ref[ORE_EFFECTS]==0 && !doc.map.book.graph[0].wired);
         doc.map.book.spell[0].cost=37;
         assert(save_map(argv[1],"River",&doc.map,&loaded,err));
         assert(load_map(argv[1],"River",tft,&loaded,err));
@@ -269,6 +401,7 @@ int main(int argc, char **argv) {
         assert(!save_map(argv[1],"River",&doc.map,&loaded,err));
         assert(load_map(argv[1],"River",tft,&loaded,err) && loaded.book.spell[0].step[0].repeat==1);
         test_import(argv[1], tft);
+        test_media(argv[1],tft);
         new_map(&doc, tft, false);
         doc.player = 1;
         int old = find_start(&doc.map, 1);

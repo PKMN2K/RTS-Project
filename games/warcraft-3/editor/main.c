@@ -1,5 +1,6 @@
 #include "desktop.h"
 #include "spell_panel.h"
+#include "media.h"
 #include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -165,6 +166,7 @@ static void reset_view(void) {
 static void set_terrain(terrain_t *next, bool owned) {
     terrain_free(terrain);
     terrain=next;
+    if (next) media_retain(&next->book);
     selected_tile=tile_page=0;
     overlay=false;
     if (terrain) {
@@ -182,6 +184,7 @@ static bool open_saved(const char *stem, bool tft) {
         set_terrain(NULL,false);
         memset(&doc,0,sizeof(doc));
         saved=doc.map=selected_map;
+        media_retain(&doc.map.book);
         exists=true;
         return true;
     }
@@ -264,6 +267,7 @@ static void accept(void) {
     } else {
         set_terrain(NULL,false);
         new_map(&doc, edition, false);
+        media_reset();
         saved=doc.map;
         exists = false;
     }
@@ -301,7 +305,7 @@ static void action(int id) {
             break;
         case SPELLS:
             modal=SPELLS;
-            spells_open(terrain ? &terrain->book : &doc.map.book);
+            spells_open(terrain ? &terrain->book : &doc.map.book,data);
             break;
         case QUIT: if (changed()) dialog(QUIT); else quit = true; break;
         case IMPORT: case NEW: case OPEN: case SAVE_AS: dialog(id); break;
@@ -719,8 +723,8 @@ static void key(SDL_KeyboardEvent e) {
 
 static void event(SDL_Event e) {
     if (modal==SPELLS) {
-        if (e.type==SDL_DROPFILE) { SDL_free(e.drop.file); return; }
         spellResult_t result=spells_event(&e);
+        if (e.type==SDL_DROPFILE) SDL_free(e.drop.file);
         if (result==SPELL_APPLY || result==SPELL_TEST) {
             if (terrain) terrain_edit_book(terrain,spells_draft());
             else edit_book(&doc,spells_draft());
@@ -805,6 +809,7 @@ static bool capture(const char *path) {
 int main(int argc, char **argv) {
     bool tft = false, smoke = false, example = false, spell_demo=false, panel_capture=false;
     const char *output=NULL, *stem=NULL, *source=NULL;
+    atexit(media_reset);
     data = "data/Warcraft III";
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-data") && i+1 < argc) data = argv[++i];

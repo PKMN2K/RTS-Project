@@ -1,5 +1,6 @@
 /* Keep the authoring state and the playable native map in one MPQ. */
 #include "editor.h"
+#include "media.h"
 #include <stddef.h>
 #include "common/mpq.h"
 #include <errno.h>
@@ -223,6 +224,7 @@ static bool transfer(handle_t arc, const char *name, const map_t *map, bool read
     if (ore_present(&map->book)) {
         raw(s,&map->book,ore_size(&map->book));
         member(s,ORE_MEMBER);
+        if (!reading && !media_write(arc,&map->book,MEDIA_MAX)) s->failed=true;
     }
     bool ok = !s->failed;
     free(s);
@@ -237,17 +239,26 @@ static bool read_archive(const char *path, const char *name, bool tft, map_t *ou
     static const char expected[] =
         DOCUMENT "\nwar3map.w3i\nwar3map.w3e\nwar3map.wpm\nwar3map.doo\n"
         "war3mapUnits.doo\nwar3map.j\n(listfile)\n";
-    static const char enhanced[] =
-        DOCUMENT "\nwar3map.w3i\nwar3map.w3e\nwar3map.wpm\nwar3map.doo\n"
-        "war3mapUnits.doo\nwar3map.j\n" ORE_MEMBER "\n(listfile)\n";
-    char members[sizeof(enhanced)];
+    char members[256+MEDIA_MAX*30];
     bool classic=read_exact(arc,"(listfile)",members,sizeof(expected)-1) &&
                  !memcmp(members,expected,sizeof(expected)-1);
+    bool spells=false;
     uint8_t bytes[sizeof(oreBook_t)];
-    bool spells=read_exact(arc,"(listfile)",members,sizeof(enhanced)-1) &&
-                !memcmp(members,enhanced,sizeof(enhanced)-1) &&
-                ((read_exact(arc,ORE_MEMBER,bytes,sizeof(bytes)) && ore_decode(&data.map.book,bytes,sizeof(bytes))) ||
-                 (read_exact(arc,ORE_MEMBER,bytes,ORE_V1_SIZE) && ore_decode(&data.map.book,bytes,ORE_V1_SIZE)));
+    const uint32_t sizes[]={sizeof(bytes),ORE_V2_SIZE,ORE_V1_SIZE};
+    for (int i=0;!classic && i<3;i++) {
+        if (!read_exact(arc,ORE_MEMBER,bytes,sizes[i])) continue;
+        mediaList_t list;
+        oreBook_t *book=&data.map.book;
+        if (!ore_decode(book,bytes,sizes[i]) || ore_validate(book) || !media_read(arc,book,&list)) break;
+        char wanted[sizeof(members)];
+        size_t len=sizeof(expected)-sizeof("(listfile)\n");
+        memcpy(wanted,expected,len);
+        len+=sprintf(wanted+len,ORE_MEMBER "\n");
+        for (int k=0;k<list.count;k++) len+=sprintf(wanted+len,"%s\n",list.file[k]);
+        len+=sprintf(wanted+len,"(listfile)\n");
+        spells=read_exact(arc,"(listfile)",members,len) && !memcmp(members,wanted,len);
+        break;
+    }
     bool ok = (classic || spells) &&
         read_exact(arc, DOCUMENT, &data, 4+offsetof(map_t,book)) &&
         !memcmp(data.tag, VERSION, 4) && data.map.tft == tft &&
@@ -297,7 +308,7 @@ bool save_map(const char *dir, const char *name, const map_t *map, const map_t *
     fclose(lock);
     bool ok = false;
     strcpy(error, "Could not write and verify map archive.");
-    if (SFileCreateArchive(tmp, 0, 16, &arc)) {
+    if (SFileCreateArchive(tmp, 0, 16+MEDIA_MAX, &arc)) {
         ok = transfer(arc, name, map, false);
         ok = SFileCloseArchive(arc) && ok && read_archive(tmp, name, map->tft, &check) &&
              !memcmp(&check, map, sizeof(check));

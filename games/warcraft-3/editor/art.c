@@ -1,14 +1,10 @@
 #include "desktop.h"
+#include "media.h"
 #include "common/mpq.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define STBI_ONLY_JPEG
-#define STBI_MAX_DIMENSIONS 1024
-#define STB_IMAGE_IMPLEMENTATION
-#define STBI_WARCRAFT3_BLP_JPEG_RGBA_BANDS
-#include "renderer/stb/stb_image.h"
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "renderer/stb/stb_truetype.h"
 
@@ -71,30 +67,33 @@ void outline(SDL_Rect rect, int color) {
     SDL_RenderDrawRect(screen, &rect);
 }
 
-static uint32_t le32(const unsigned char *p) {
-    return p[0] | p[1]<<8 | p[2]<<16 | (uint32_t)p[3]<<24;
+static SDL_Texture *decode(const unsigned char *file, uint32_t size) {
+    mediaPixels_t image=media_decode(file,size);
+    if (!image.rgba) return NULL;
+    SDL_Texture *tex=SDL_CreateTexture(screen,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,image.width,image.height);
+    if (tex && SDL_UpdateTexture(tex,NULL,image.rgba,image.width*4)) {
+        SDL_DestroyTexture(tex);
+        tex=NULL;
+    }
+    free(image.rgba);
+    return tex;
 }
 
-/* The desktop palette only uses the first JPEG mip of the classic BLP1 art. */
-static SDL_Texture *decode(const unsigned char *file, uint32_t size) {
-    if (size < 160 || memcmp(file, "BLP1", 4) || le32(file+4)) return NULL;
-    uint32_t offset = le32(file+28), len = le32(file+92), header = le32(file+156);
-    if (header > size-160 || offset < 160+header || offset > size || len > size-offset) return NULL;
-    unsigned char *jpeg = malloc(header+len);
-    if (!jpeg) return NULL;
-    memcpy(jpeg, file+160, header);
-    memcpy(jpeg+header, file+offset, len);
-    int w, h;
-    unsigned char *rgba = stbi_load_from_memory(jpeg, header+len, &w, &h, NULL, 4);
-    free(jpeg);
-    if (!rgba) return NULL;
-    SDL_Texture *tex = SDL_CreateTexture(screen, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, w, h);
-    if (tex && SDL_UpdateTexture(tex, NULL, rgba, w*4)) {
-        SDL_DestroyTexture(tex);
-        tex = NULL;
+/* Cache previews by content key, so edits and undo cannot leave a stale icon. */
+void imported_icon(SDL_Rect box, const oreMedia_t *icon, int slot) {
+    static char keys[ORE_SLOTS][28];
+    static SDL_Texture *textures[ORE_SLOTS];
+    if (strcmp(keys[slot],icon->file)) {
+        uint32_t n;
+        const uint8_t *bytes=media_bytes(icon->file,&n);
+        if (textures[slot]) SDL_DestroyTexture(textures[slot]);
+        textures[slot]=decode(bytes,n);
+        if (textures[slot]) SDL_SetTextureBlendMode(textures[slot],SDL_BLENDMODE_BLEND);
+        else fprintf(stderr,"Cannot preview imported icon %s\n",icon->file);
+        strcpy(keys[slot],icon->file);
     }
-    stbi_image_free(rgba);
-    return tex;
+    if (textures[slot]) SDL_RenderCopy(screen,textures[slot],NULL,&box);
+    else fill(box,0xc94e65);
 }
 
 static SDL_Texture *blp(handle_t arc, const char *folder, const char *name) {
