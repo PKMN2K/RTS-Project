@@ -10,7 +10,7 @@ Keep this folder together. The game and editor both read `StarCraft-1.5.sc15`. O
 | `Assets/Textures` | Shared textures, including unit, building, terrain, effect and UI art |
 | `Assets/Animations` | Separate animation exports. Keep embedded animations in their model. |
 | `Assets/Effects` | Weapon, ability and environment visuals |
-| `Assets/Terrain` and `Assets/Doodads` | Tilesets, cliffs, water and placeable scenery |
+| `Assets/Terrain` and `Assets/Doodads` | Tilesets, cliffs, ramps, water, lava and placeable scenery |
 | `Assets/UI` | Icons, portrait artwork, HUD, menus, fonts and loading screens |
 | `Assets/Audio` and `Assets/Cinematics` | Music, ambience, voices, sounds and movies |
 | `Data` | Definitions for units, buildings, resources, factions, weapons, armor, abilities, effects, behaviors, upgrades, tech trees, rules, economy, items, players, AI, campaigns, sound sets, localization and UI |
@@ -22,6 +22,15 @@ Keep this folder together. The game and editor both read `StarCraft-1.5.sc15`. O
 For a unit, keep the editable scene in `Source/Blender/Units/Scout.blend`. Export to `Assets/Models/Units/Scout/Scout.mdx` and keep its referenced textures together or use consistent project-relative texture paths. Put its future unit record in `Data/Units`. Preserve file name case across platforms.
 
 The registry discovers files recursively. It does not convert models, create unit types, apply balance values or execute loose scripts. Phase 1 uses the inherited Warcraft III simulation and art for test matches. Use the Ability Editor to embed supported ability artwork into a map.
+
+## Terrain package
+
+The [encrypted terrain archive](Source/Terrain/README.md) holds the eight tilesets, authoring sources and test scenes. Follow the linked instructions to verify the parts and extract into a private working copy. The game and editor skip `Source`. Keep the unpacked files out of public commits.
+
+- `Assets/Terrain` separates Tilesets, Cliffs, Ramps, Water and Lava.
+- `Data/Terrain` holds import paths, runtime mappings and scene definitions.
+- `Maps/Tests/Terrain` holds the ramp, shoreline and route selection tests.
+- `Source/Blender/Terrain`, `Source/Textures/Terrain` and `Source/Reference/Terrain` hold the working files and reference captures.
 
 ## Change the startup map
 
