@@ -29,8 +29,10 @@ The [encrypted terrain archive](Source/Terrain/README.md) holds the eight tilese
 
 - `Assets/Terrain` separates Tilesets, Cliffs, Ramps, Water and Lava.
 - `Data/Terrain` holds import paths, runtime mappings and scene definitions.
-- `Maps/Tests/Terrain` holds the ramp, shoreline and route selection tests.
+- `Maps/Tests/Terrain` holds eight flat material studies and 41 ramp, shoreline and route selection tests.
 - `Source/Blender/Terrain`, `Source/Textures/Terrain` and `Source/Reference/Terrain` hold the working files and reference captures.
+
+For the revised editor and player, open `Verification/Transitions` inside the extracted archive. Its comparisons show ground, water and lava on every tileset. The [terrain integration notes](../../../docs/games/starcraft-1.5/README.md#terrain-transitions) explain how to use the material and bank settings.
 
 ## Terran models
 

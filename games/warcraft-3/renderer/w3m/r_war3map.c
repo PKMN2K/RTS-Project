@@ -675,11 +675,17 @@ static mapsegment_t *R_BuildMapSegment(war3map_t const *map, uint32_t sx, uint32
 }
 
 static void R_BuildGroundLayers(war3map_t const *map) {
-    for (uint32_t layer = map->num_grounds; layer > 0; layer--) {
+    bool const bank = R_W3MaterialEdges(map);
+    uint32_t triangles = 0;
+    for (uint32_t layer = map->num_grounds + (bank ? 1u : 0u); layer > 0; layer--) {
         maplayer_t *mapLayer = R_BuildGroundLayerGlobal(map, layer - 1);
         if (mapLayer) {
+            triangles += mapLayer->num_vertices / 3;
             ADD_TO_LIST(mapLayer, g_groundLayers);
         }
+    }
+    if (R_CvarEnabled("r_report_ground", "0")) {
+        fprintf(stderr, "Terrain batches: ground_triangles=%u bank=%d\n", triangles, bank);
     }
 }
 

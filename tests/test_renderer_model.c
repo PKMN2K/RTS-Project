@@ -7,6 +7,7 @@
 #include "games/warcraft-3/renderer/mdx/r_mdx.h"
 #include "renderer/r_shader.h"
 #include <stdarg.h>
+#include <float.h>
 #include <stdlib.h>
 #include <setjmp.h>
 
@@ -4136,6 +4137,25 @@ TEST(renderer_terrain, nightelfx04_uncovered_ramp_corner_keeps_ground_and_splats
     T_EQ(ground_current_vertex - ground_vertex_buffer, 0);
     T_ASSERT(!R_TileAcceptsSplat(&map, 0, 1));
     ground_current_vertex = NULL;
+}
+
+TEST(renderer_terrain, material_edges_skip_unpainted_slots) {
+    war3mapVertex_t v[4] = {0};
+    v[0].ground = v[1].ground = 4;
+    v[2].ground = v[3].ground = 1;
+    material_edges = false;
+    T_EQ(R_W3GroundMask(v, 2), 12);
+    material_edges = true;
+    T_EQ(R_W3GroundMask(v, 0), 0);
+    T_EQ(R_W3GroundMask(v, 1), 15);
+    T_EQ(R_W3GroundMask(v, 2), 0);
+    T_EQ(R_W3GroundMask(v, 3), 0);
+    T_EQ(R_W3GroundMask(v, 4), 12);
+    v[3].ground = 0;
+    T_EQ(R_W3GroundMask(v, 0), 15);
+    T_EQ(R_W3GroundMask(v, 1), 13);
+    T_EQ(R_W3GroundMask(v, 4), 12);
+    material_edges = false;
 }
 
 TEST(renderer_terrain, null_segment_layer_does_not_drop_existing_layers) {

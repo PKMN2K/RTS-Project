@@ -17,6 +17,11 @@ static char const w3_shadow_fragment[] =
     "}\n";
 
 #define MAX_MAP_LAYERS 16
+/* Opt in per map package. The bank occupies a spare ground batch. No W3E
+ * vertex, walkability, liquid, cliff or ramp geometry is edited. */
+static bool material_edges;
+static uint8_t *edge_materials;
+static unsigned bank_layer = MAX_MAP_LAYERS;
 #define GROUND_SEGMENT_SIZE 8
 #define WATER(INDEX) \
 MakeColor(color[INDEX], LerpNumber(color[INDEX], 1, 0.25f), LerpNumber(color[INDEX], 1, 0.5f), 1)
@@ -131,6 +136,9 @@ void R_ResetTerrainNormalCache(void) {
 
 /* The layers themselves belong to g_groundLayers and are freed with it; only the range tables live here. */
 void R_ResetGroundTextures(void) {
+    SAFE_DELETE(edge_materials, ri.MemFree);
+    material_edges = false;
+    bank_layer = MAX_MAP_LAYERS;
     R_InvalidateSplatGeometryCache();
     FOR_LOOP(i, MAX_MAP_LAYERS) SAFE_DELETE(g_groundBatches[i].first, ri.MemFree);
     SAFE_DELETE(g_groundSegmentBounds, ri.MemFree);
@@ -212,10 +220,80 @@ vec3_t R_GetVertexNormal(war3map_t const *map, uint32_t x, uint32_t y) {
     return R_TerrainGridNormal(&grid, x, y);
 }
 
+/* Called once before the ground batches are built. A tiny marker lives
+ * in the data pack. Plain WC3 packages take the unchanged rendering path. */
+bool R_W3MaterialEdges(war3map_t const *map) {
+    void *bytes = NULL;
+    int const n = ri.FS_ReadFile("TerrainArt\\GroundEdges.txt", &bytes);
+    bool const shore = n >= 7 && bytes && memcmp(bytes, "bank-v1", 7) == 0;
+    material_edges = shore || (n >= 8 && bytes && memcmp(bytes, "blend-v1", 8) == 0);
+    /* Optional palette digits are the lower landing, upper landing and
+     * tread. Match the baked MDX footprint in a private visual lookup,
+     * never by writing to the terrain or collision map. */
+    if (shore && n >= 11 && map->num_grounds <= MAX_MAP_LAYERS) {
+        char const *s = bytes;
+        unsigned const lo = s[8]-'0', hi = s[9]-'0', ramp = s[10]-'0';
+        if (lo < map->num_grounds && hi < map->num_grounds && ramp < map->num_grounds) {
+            edge_materials = ri.MemAlloc((size_t)map->width * map->height);
+            if (edge_materials) {
+                for (int y = 0; y < map->height; ++y) for (int x = 0; x < map->width; ++x) {
+                    war3mapVertex_t const *v = GetWar3MapVertex(map, x, y);
+                    unsigned mat = v->ground;
+                    if (!v->water && !v->ramp && mat != ramp && R_CliffOwnsCorner(map, x, y)) {
+                        bool upper = false;
+                        for (int j = MAX(0, y-1); j <= y+1 && j < map->height; ++j)
+                            for (int i = MAX(0, x-1); i <= x+1 && i < map->width; ++i)
+                                if (GetWar3MapVertex(map, i, j)->level < v->level) upper = true;
+                        mat = upper ? hi : lo;
+                    }
+                    edge_materials[x + (size_t)map->width*y] = mat;
+                }
+            }
+        }
+    }
+    if (bytes) ri.FS_FreeFile(bytes);
+    bank_layer = MAX_MAP_LAYERS;
+    if (shore && map->num_grounds > 0 && map->num_grounds < MAX_MAP_LAYERS) {
+        texture_t const *tex = R_LoadTexture("TerrainArt\\GroundBank.blp");
+        if (tex && tex != tr.texture[TEX_PLACEHOLDER] && tex->width == tex->height && tex->width <= 512) {
+            bank_layer = map->num_grounds;
+            g_groundTextures[bank_layer] = tex;
+        }
+    }
+    return bank_layer < MAX_MAP_LAYERS;
+}
+
+static uint32_t R_W3GroundMask(war3mapVertex_t const tile[4], uint32_t layer) {
+    if (!material_edges) return GetTile(tile, layer);
+    if (layer == bank_layer) {
+        /* Use static heights for batch membership so that animation and
+         * deformation cannot change the number of vertices in a segment. */
+        if (!IsTileWater(tile)) return 0;
+        for (int i = 0; i < 4; ++i)
+            if (GetWar3MapVertexWaterLevel(tile+i) - GetWar3MapVertexHeight(tile+i) < 28.0f) return 1;
+        return 0;
+    }
+    /* Only materials on the cell can contribute. Otherwise a blend of
+     * soil (0) and grass (4) also paints 1, 2 and 3 into the fringe. */
+    unsigned present = 0;
+    for (int i = 0; i < 4; ++i) {
+        if (tile[i].ground >= MAX_MAP_LAYERS) return GetTile(tile, layer);
+        present |= 1u << tile[i].ground;
+    }
+    if (!(present & (1u << layer))) return 0;
+    if (!(present & ((1u << layer) - 1u))) return 15;
+    return GetTile(tile, layer);
+}
+
 static void R_MakeTile(war3map_t const *map, uint32_t x, uint32_t y, uint32_t ground, texture_t const *texture) {
     struct War3MapVertex tile[4];
     GetTileVertices(x, y, map, tile);
-    int _tile = GetTile(tile, ground);
+    if (edge_materials) {
+        uint8_t const *v = edge_materials + x + (size_t)y * map->width;
+        tile[3].ground = v[0]; tile[2].ground = v[1];
+        tile[1].ground = v[map->width]; tile[0].ground = v[map->width + 1];
+    }
+    int _tile = R_W3GroundMask(tile, ground);
     /* Special doodads replace cliff meshes; the authored ground remains beneath the cave. */
     if (!_tile || !R_TileHasGround(map, x, y))
         return;
@@ -257,7 +335,17 @@ static void R_MakeTile(war3map_t const *map, uint32_t x, uint32_t y, uint32_t gr
         { .position = p[3], .texcoord = {0, 1}, .normal = n[3], .color = WATER(3), },
     };
     
-    if (texture) {
+    if (ground == bank_layer) {
+        /* Project along the world and in true depth. The heat line or wet
+         * stone edge follows the exact terrain/liquid plane intersection. */
+        static const unsigned corner[6] = { 0, 1, 2, 0, 2, 3 };
+        for (int i = 0; i < 6; ++i) {
+            unsigned const k = corner[i];
+            float const depth = waterlevel[k] - p[k].z;
+            geom[i].texcoord.x = (p[k].x + .657f * p[k].y) / 448.f;
+            geom[i].texcoord.y = MIN(.99f, MAX(.01f, (depth + 48.f) / 192.f));
+        }
+    } else if (texture) {
         SetTileUV(GetWar3MapVertex(map, x, y), _tile, geom, texture);
     }
 

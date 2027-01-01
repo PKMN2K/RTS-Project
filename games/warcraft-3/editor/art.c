@@ -190,6 +190,7 @@ typedef struct {
     bool extended;
 } palette_t;
 static palette_t palette[TILES];
+static bool material_preview;
 
 static void read_tiles(const terrain_t *m, handle_t arc) {
     handle_t file;
@@ -228,6 +229,7 @@ static void read_tiles(const terrain_t *m, handle_t arc) {
 void load_tiles(const terrain_t *m, const char *data) {
     for (int i=0;i<TILES;i++) if (palette[i].atlas) SDL_DestroyTexture(palette[i].atlas);
     memset(palette,0,sizeof(palette));
+    material_preview=false;
     if (!m) return;
     for (int i=0;i<m->tiles;i++) strcpy(palette[i].name,m->id[i]);
     const char *packs[]={"War3.mpq","War3x.mpq","War3Patch.mpq"};
@@ -237,6 +239,14 @@ void load_tiles(const terrain_t *m, const char *data) {
         if (!m->tft && j==1) continue;
         snprintf(path,sizeof(path),"%s/%s",data,packs[j]);
         if (!SFileOpenArchive(path,0,0,&arc)) continue;
+        handle_t marker;
+        if (SFileOpenFileEx(arc,"TerrainArt/GroundEdges.txt",0,&marker)) {
+            char text[8]={0};
+            uint32_t got=0;
+            if (SFileReadFile(marker,text,sizeof(text),&got,NULL) && got==sizeof(text))
+                material_preview=!memcmp(text,"blend-v1",8) || !memcmp(text,"bank-v1",7);
+            SFileCloseFile(marker);
+        }
         read_tiles(m,arc);
         for (int i=0;i<m->tiles;i++) {
             palette_t *t=&palette[i];
@@ -251,6 +261,13 @@ void load_tiles(const terrain_t *m, const char *data) {
             t->extended=w>h;
         }
         SFileCloseArchive(arc);
+    }
+    if (material_preview) {
+        for (int i=0;i<m->tiles;++i) {
+            palette_t const *t=&palette[i];
+            if (t->atlas && t->extended)
+                SDL_SetTextureBlendMode(t->atlas,SDL_BLENDMODE_BLEND);
+        }
     }
 }
 
@@ -269,6 +286,32 @@ void tile_picture(SDL_Rect box, int index, int variation) {
     int x=cell%4+(t->extended && variation<16 ? 4 : 0);
     SDL_Rect src={x*t->cell,cell/4*t->cell,t->cell,t->cell};
     SDL_RenderCopy(screen,t->atlas,&src,&box);
+}
+
+/* The map grows north from its south-west corner. Blend the two or
+ * more authored materials on this quad using the client's bit ordering.
+ * Leave palette buttons, the active brush and pathing display alone. */
+static void terrain_ground(const terrain_t *m, SDL_Rect dst, int x, int y) {
+    const uint8_t *sw=terrain_vertex(m,x,y);
+    const uint8_t *nw=terrain_vertex(m,x,y+1);
+    int const id[]={sw[4]&15,sw[11]&15,nw[4]&15,nw[11]&15};
+    unsigned used=0;
+    for (int i=0;i<4;++i) used|=1u<<id[i];
+    for (int layer=0;layer<m->tiles;++layer) {
+        if (!(used&(1u<<layer))) continue;
+        palette_t const *t=&palette[layer];
+        if (!(used&((1u<<layer)-1u))) {
+            tile_picture(dst,layer,sw[5]&31);
+            continue;
+        }
+        int const mask=(id[0]>=layer?2:0)|(id[1]>=layer?1:0)|
+                       (id[2]>=layer?8:0)|(id[3]>=layer?4:0);
+        if (!t->atlas || !t->extended || t->cell<4) continue;
+        int const inset=(t->cell+20)/40;
+        SDL_Rect src={(mask%4)*t->cell+inset,(mask/4)*t->cell+inset,
+                      t->cell-2*inset,t->cell-2*inset};
+        SDL_RenderCopy(screen,t->atlas,&src,&dst);
+    }
 }
 
 static int elevation(const uint8_t *v) {
@@ -297,7 +340,8 @@ void terrain_picture(const terrain_t *m, SDL_Rect area, SDL_Rect clip, bool path
         int h=elevation(v);
         int slope=elevation(terrain_vertex(m,x,y+1))-elevation(v+7);
         int depth=v[2]+(v[3]&63)*256-h-358;
-        tile_picture(r,v[4]&15,v[5]&31);
+        if (material_preview) terrain_ground(m,r,x,y);
+        else tile_picture(r,v[4]&15,v[5]&31);
         if ((v[4]&64) && depth>0)
             tint(r,depth>190 ? 0x184473 : 0x308399,SDL_min(238,100+depth));
         if (slope) tint(r,slope>0 ? 0x0c0e0e : 0xffedca,SDL_min(138,abs(slope)/3));
