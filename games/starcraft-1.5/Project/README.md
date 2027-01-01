@@ -32,6 +32,12 @@ The [encrypted terrain archive](Source/Terrain/README.md) holds the eight tilese
 - `Maps/Tests/Terrain` holds the ramp, shoreline and route selection tests.
 - `Source/Blender/Terrain`, `Source/Textures/Terrain` and `Source/Reference/Terrain` hold the working files and reference captures.
 
+## Battle interfaces
+
+The [encrypted battle UI package](Source/UI/README.md) includes Terran, Protoss and Zerg overlays, shared animated cursors, the Blender source and a gameplay preview. Use the faction launchers to choose a skin for a session. See the linked guide for download and verification steps.
+
+For a private editor setup, import the exports under `Assets/UI`, the layout and mappings under `Data/UI`, and the Grease Pencil source under `Source/UI`. Keep extracted files out of public commits.
+
 ## Change the startup map
 
 1. Use **Save As** to create a new map in `Maps/Editor`.
