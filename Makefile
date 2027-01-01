@@ -228,8 +228,9 @@ $(1): $(2) $$(SERVER_HEADERS) | $$(LIB_DIR)
 	@$$(CC) $(4) $$(LIB_FLAGS) $$(INSTALL_NAME) $$(LIB_RPATH) -x c -o $$@ $(5) $$(LDFLAGS) $(6)
 endef
 
+# Argument 7 lets a standalone project install only its own defaults.
 define app_schema
-$(1): $(2) $$(SERVER_HEADERS) | $$(BIN_DIR) install-share
+$(1): $(2) $$(SERVER_HEADERS) | $$(BIN_DIR) $(or $(7),install-share)
 	@echo "[$(3)]"
 	@$$(call UNITY,client server common sound $(6),! -name 'stb_vorbis.c' ! -name 'sv_routing.c') | \
 		$$(CC) $(4) -x c -o $$@ - $$(RPATH) $$(LDFLAGS) $(5)
@@ -268,9 +269,11 @@ shared:      $(SHARED_LIB)
 # Install project-owned read-only assets (engine fonts + per-game defaults) into
 # the FHS-style build tree: build/bin/<exe>, build/lib/, build/share/<game>/.
 # Mirrors the flat layout of a deployed portable app (share/ beside the exe).
-install-share:
+install-common-share:
 	@mkdir -p $(SHARE_INSTALL)
 	@cp -R share/. $(SHARE_INSTALL)/
+
+install-share: install-common-share
 	@for g in warcraft-3 world-of-warcraft starcraft-2; do \
 		if [ -d games/$$g/share ]; then \
 			mkdir -p $(SHARE_INSTALL)/$$g; \
@@ -311,7 +314,7 @@ $(TEST_JUNIT_DIR):
 	@mkdir -p $@
 
 include games/warcraft-3/game.mk
-include games/starcraft-1.5/game.mk
+include games/star-wars/game.mk
 include games/world-of-warcraft/game.mk
 include games/starcraft-2/game.mk
 
@@ -358,7 +361,7 @@ ipad-mac:
 list-devices:
 	xcrun devicectl list devices
 
-.PHONY: default build shared tools font $(TOOL_NAMES) diag clean install-share $(WC3_PHONY) $(WOW_PHONY) $(SC2_PHONY)
+.PHONY: default build shared tools font $(TOOL_NAMES) diag clean install-common-share install-share $(WC3_PHONY) $(WOW_PHONY) $(SC2_PHONY)
 
 # Browser foundation is isolated from native module linking and platform flags.
 include port/web/build.mk

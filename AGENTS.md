@@ -10,7 +10,7 @@ This codebase is inspired by **Quake 2** (id Software). The developer is deeply 
 
 | Topic | File |
 |-------|------|
-| StarCraft 1.5 desktop project, asset registry, map ownership and tests | [docs/games/starcraft-1.5/README.md](docs/games/starcraft-1.5/README.md) |
+| Star Wars desktop project, asset registry, map ownership and tests | [docs/games/star-wars/README.md](docs/games/star-wars/README.md) |
 | Breakwater standalone RTS, native simulation, Godot client, build and tests | [docs/games/breakwater/README.md](docs/games/breakwater/README.md) |
 | Architecture, engine boundaries, struct/API discipline, network contracts | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | Game/client boundary: universal client, where logic goes, parameters vs results, camera-noise worked example | [docs/architecture/game-client-boundary.md](docs/architecture/game-client-boundary.md) |

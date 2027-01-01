@@ -1,3 +1,4 @@
 * text=auto eol=lf
-games/starcraft-1.5/Project/Maps/**/*.w3x binary
-games/starcraft-1.5/Project/Maps/**/*.w3m binary
+games/star-wars/Project/Maps/**/*.w3x binary
+games/star-wars/Project/Maps/**/*.w3m binary
+games/star-wars/Project/Source/**/*.zip.* binary

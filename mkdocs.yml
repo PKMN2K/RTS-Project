@@ -28,6 +28,7 @@ theme:
 nav:
   - Home: index.md
   - Games:
+    - Star Wars: games/star-wars/README.md
     - Warcraft III:
       - Overview: games/warcraft-3/readme.md
       - File Formats:

@@ -1,8 +1,8 @@
-# StarCraft 1.5
+# Star Wars
 
-Build the dedicated editor and standalone with `make sc15-pair`. Open **Project** with F2 to browse assets and press F5 on the map to playtest. Both programs start on Crosswind using the current Warcraft III simulation.
+Build the dedicated editor and standalone with `make star-wars-pair`. Open **Project** with F2 to browse assets and press F5 on the map to playtest. Both programs start on Crosswind using the current Warcraft III simulation.
 
-[Project files](games/starcraft-1.5/Project) · [Build, launch and test](docs/games/starcraft-1.5/README.md) · [Editor controls](docs/games/warcraft-3/world-editor.md)
+[Project files](games/star-wars/Project) · [Build, launch and test](docs/games/star-wars/README.md) · [Editor controls](docs/games/warcraft-3/world-editor.md)
 
 ---
 

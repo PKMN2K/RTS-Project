@@ -1,7 +1,7 @@
 #include "desktop.h"
 #ifdef BZ_PROJECT_EDITOR
 #include "project.h"
-#define GAME_EXECUTABLE "starcraft15"
+#define GAME_EXECUTABLE BZ_GAME
 #else
 #define GAME_EXECUTABLE "openwarcraft3"
 #endif
