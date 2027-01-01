@@ -32,6 +32,10 @@ The [encrypted terrain archive](Source/Terrain/README.md) holds the eight tilese
 - `Maps/Tests/Terrain` holds the ramp, shoreline and route selection tests.
 - `Source/Blender/Terrain`, `Source/Textures/Terrain` and `Source/Reference/Terrain` hold the working files and reference captures.
 
+## Terran models
+
+The [six encrypted Terran packages](Source/Models/Terran/README.md) include unit and hero variants, buildings, add-ons, portraits, textures, model data and Blender sources. Each group can be extracted independently. See the guide for checksums and private import instructions.
+
 ## Battle interfaces
 
 The [encrypted battle UI package](Source/UI/README.md) includes Terran, Protoss and Zerg overlays, shared animated cursors, the Blender source and a gameplay preview. Use the faction launchers to choose a skin for a session. See the linked guide for download and verification steps.
