@@ -5,11 +5,11 @@ Each folder holds one independent WinZip AES-256 archive. Choose a group and kee
 | Group | Contents | Parts | MiB |
 | --- | --- | ---: | ---: |
 | [Infantry](Infantry/) | Marine, Medic, Firebat v4 and Ghost | 11 | 65.0 |
-| [Ground-Vehicles](Ground-Vehicles/) | SCV, Vulture, Spider Mine, Goliath v5.1 and Siege Tank | 11 | 64.2 |
-| [Aircraft](Aircraft/) | Wraith, Dropship, Valkyrie, Science Vessel and Battlecruiser | 12 | 66.9 |
-| [Heroes-Infantry](Heroes-Infantry/) | Sarah Kerrigan, Samir Duran and Alexi Stukov | 24 | 141.2 |
-| [Heroes-Vehicles](Heroes-Vehicles/) | Three Jim Raynor skins and four Edmund Duke exports | 18 | 106.7 |
-| [Buildings](Buildings/) | Ten buildings, six add-ons, fixed skins and the Adjutant | 9 | 54.0 |
+| [Ground-Vehicles](Ground-Vehicles/) | SCV, Vulture, Spider Mine, Goliath v5.1 and Siege Tank | 11 | 64.0 |
+| [Aircraft](Aircraft/) | Wraith, Dropship, Valkyrie, Science Vessel and Battlecruiser | 12 | 66.8 |
+| [Heroes-Infantry](Heroes-Infantry/) | Sarah Kerrigan, Samir Duran and Alexi Stukov | 24 | 140.7 |
+| [Heroes-Vehicles](Heroes-Vehicles/) | Three Jim Raynor skins and four Edmund Duke exports | 18 | 106.4 |
+| [Buildings](Buildings/) | Ten buildings, six add-ons, fixed skins and the Adjutant | 9 | 53.8 |
 
 ## Get the files
 
